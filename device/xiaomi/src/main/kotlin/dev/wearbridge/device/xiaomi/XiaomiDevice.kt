@@ -1,0 +1,367 @@
+package dev.wearbridge.device.xiaomi
+
+import dev.wearbridge.core.model.Alarm
+import dev.wearbridge.core.model.AlarmFeature
+import dev.wearbridge.core.model.BatteryInfo
+import dev.wearbridge.core.model.CallFeature
+import dev.wearbridge.core.model.CallState
+import dev.wearbridge.core.model.Capability
+import dev.wearbridge.core.model.ConnectionError
+import dev.wearbridge.core.model.ConnectionState
+import dev.wearbridge.core.model.DeviceEvent
+import dev.wearbridge.core.model.DeviceException
+import dev.wearbridge.core.model.DeviceFeature
+import dev.wearbridge.core.model.DeviceInfo
+import dev.wearbridge.core.model.DeviceModel
+import dev.wearbridge.core.model.Direction
+import dev.wearbridge.core.model.FindDeviceFeature
+import dev.wearbridge.core.model.IncomingCall
+import dev.wearbridge.core.model.MusicFeature
+import dev.wearbridge.core.model.MusicState
+import dev.wearbridge.core.model.NotificationFeature
+import dev.wearbridge.core.model.ProtocolEvent
+import dev.wearbridge.core.model.RealtimeHeartRateFeature
+import dev.wearbridge.core.model.Sensitivity
+import dev.wearbridge.core.model.SupportLevel
+import dev.wearbridge.core.model.TimeSyncFeature
+import dev.wearbridge.core.model.WearNotification
+import dev.wearbridge.core.model.WearableDevice
+import dev.wearbridge.core.protocol.driver.DriverDependencies
+import dev.wearbridge.core.protocol.engine.OperationTimeoutException
+import dev.wearbridge.core.protocol.engine.PendingRequests
+import dev.wearbridge.device.xiaomi.crypto.XiaomiCrypto
+import dev.wearbridge.device.xiaomi.proto.CommandType
+import dev.wearbridge.device.xiaomi.proto.XiaomiCommand
+import dev.wearbridge.device.xiaomi.proto.XiaomiMessages
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.Instant
+
+import kotlin.coroutines.CoroutineContext
+import kotlin.reflect.KClass
+
+/** Phone details sent (encrypted) to the wearable during authentication. */
+data class PhoneIdentity(val apiLevel: Int, val name: String, val region: String)
+
+/**
+ * Xiaomi protobuf-protocol device over Bluetooth Classic SPP.
+ *
+ * Authentication (Gadgetbridge XiaomiAuthService, verified by known-answer tests):
+ *  1. phone -> (1,26) Auth.phoneNonce{16 random bytes}
+ *  2. watch -> (1,26) Auth.watchNonce{nonce, hmac}
+ *  3. keys = HKDF-SHA256(salt = phoneNonce||watchNonce, ikm = authKey, "miwear-auth", 64);
+ *     check hmac == HMAC(decKey, watchNonce||phoneNonce) (constant time)
+ *  4. phone -> (1,27) Auth.authStep3{HMAC(encKey, phoneNonce||watchNonce), CCM(encKey, AuthDeviceInfo)}
+ *  5. watch -> (1,27) => authenticated; further commands are encrypted.
+ */
+class XiaomiDevice(
+    override val address: String,
+    override val model: DeviceModel,
+    private val deps: DriverDependencies,
+    private val phoneIdentity: () -> PhoneIdentity,
+    private val use24HourClock: () -> Boolean = { true },
+    context: CoroutineContext,
+    private val responseTimeoutMs: Long = 10_000,
+    private val random: SecureRandom = SecureRandom(),
+) : WearableDevice {
+    private val scope = CoroutineScope(context + SupervisorJob())
+    private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+    override val connectionState: StateFlow<ConnectionState> = _state.asStateFlow()
+    private val _info = MutableStateFlow<DeviceInfo?>(null)
+    override val deviceInfo: StateFlow<DeviceInfo?> = _info.asStateFlow()
+    private val _battery = MutableStateFlow<BatteryInfo?>(null)
+    override val battery: StateFlow<BatteryInfo?> = _battery.asStateFlow()
+    private val _events = MutableSharedFlow<DeviceEvent>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val events: Flow<DeviceEvent> = _events.asSharedFlow()
+    private val _capabilities = MutableStateFlow(model.capabilities)
+    override val capabilities: StateFlow<Set<Capability>> = _capabilities.asStateFlow()
+
+    private val pending = PendingRequests<Pair<Int, Int>, XiaomiCommand>()
+    private val lifecycle = Mutex()
+    private var channel: XiaomiSppChannel? = null
+    private var dispatcher: Job? = null
+
+    /** Notification id -> source package, needed to dismiss on the watch. Bounded. */
+    private val notificationPackages = object : LinkedHashMap<Int, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?) = size > 256
+    }
+
+    override suspend fun connect() = lifecycle.withLock {
+        if (_state.value == ConnectionState.Ready) return@withLock
+        if (model.supportLevel == SupportLevel.DETECTION_ONLY) {
+            fail(ConnectionError.Unsupported(model.notes))
+        }
+        try {
+            _state.value = ConnectionState.Connecting
+            val authKey = deps.secrets.secret(address, AUTH_KEY_SECRET) ?: fail(ConnectionError.AuthKeyMissing())
+            if (authKey.size != XiaomiCrypto.AUTH_KEY_LENGTH) fail(ConnectionError.AuthKeyMissing("Stored key has wrong length"))
+
+            val ch = XiaomiSppChannel(deps.links.stream(address), scope, deps.log, deps.clock,
+                verifyMac = model.id !in XiaomiModels.skipMacCheck)
+            channel = ch
+            dispatcher = scope.launch { ch.inbound.collect { if (it is XiaomiInbound.Command) dispatch(it.command) } }
+            ch.open()
+
+            _state.value = ConnectionState.Authenticating
+            authenticate(ch, authKey)
+            authKey.fill(0)
+
+            _state.value = ConnectionState.Initializing
+            initialize()
+            _state.value = ConnectionState.Ready
+        } catch (e: DeviceException) {
+            teardown()
+            _state.value = ConnectionState.Failed(e.error)
+            throw e
+        } catch (e: OperationTimeoutException) {
+            teardown()
+            val err = ConnectionError.Timeout(e.operation)
+            _state.value = ConnectionState.Failed(err)
+            throw DeviceException(err, e)
+        } catch (e: CancellationException) {
+            teardown()
+            _state.value = ConnectionState.Disconnected
+            throw e
+        } catch (e: Exception) {
+            teardown()
+            val err = ConnectionError.ProtocolError("${e.javaClass.simpleName}: ${e.message}")
+            _state.value = ConnectionState.Failed(err)
+            throw DeviceException(err, e)
+        }
+    }
+
+    override suspend fun disconnect() = lifecycle.withLock {
+        teardown()
+        _state.value = ConnectionState.Disconnected
+    }
+
+    /** Releases the device permanently (also cancels its coroutines). */
+    suspend fun dispose() {
+        disconnect()
+        scope.cancel()
+    }
+
+    private suspend fun teardown() {
+        pending.failAll(DeviceException(ConnectionError.GattError(-1, "disconnected")))
+        dispatcher?.cancel()
+        dispatcher = null
+        channel?.close()
+        channel = null
+    }
+
+    private fun fail(error: ConnectionError): Nothing = throw DeviceException(error)
+
+    private suspend fun authenticate(ch: XiaomiSppChannel, authKey: ByteArray) {
+        val phoneNonce = ByteArray(XiaomiCrypto.NONCE_LENGTH).also(random::nextBytes)
+        val nonceReply = request(XiaomiMessages.Auth.nonceRequest(phoneNonce), "auth step 1")
+        val watch = XiaomiMessages.Auth.parseWatchNonce(nonceReply)
+            ?: fail(ConnectionError.ProtocolError("Auth reply without watch nonce"))
+
+        val keys = XiaomiCrypto.deriveSessionKeys(authKey, phoneNonce, watch.nonce)
+        val expected = XiaomiCrypto.hmacSha256(keys.decryptionKey, watch.nonce, phoneNonce)
+        if (!MessageDigest.isEqual(expected, watch.hmac)) {
+            keys.destroy()
+            fail(ConnectionError.AuthFailed("Watch HMAC mismatch: the auth key does not match this device"))
+        }
+        ch.setSessionKeys(keys)
+
+        val identity = phoneIdentity()
+        val encryptedNonces = XiaomiCrypto.hmacSha256(keys.encryptionKey, phoneNonce, watch.nonce)
+        val encryptedInfo = ch.encryptCcm(XiaomiMessages.Auth.deviceInfo(identity.apiLevel, identity.name, identity.region), 0)
+        request(XiaomiMessages.Auth.step3(encryptedNonces, encryptedInfo), "auth step 3")
+        // Gadgetbridge treats any (1,27) reply as success; the meaning of its status fields is unknown.
+        ch.enableEncryption()
+        internal("Authenticated; session encrypted")
+    }
+
+    private suspend fun initialize() {
+        syncTimeInternal()
+        runCatching { request(XiaomiMessages.System.request(XiaomiMessages.System.CMD_DEVICE_INFO), "device info") }
+            .onFailure { internal("Device info not received: ${it.message}", error = true) }
+        runCatching { request(XiaomiMessages.System.request(XiaomiMessages.System.CMD_BATTERY), "battery") }
+            .onFailure { internal("Battery not received: ${it.message}", error = true) }
+    }
+
+    private suspend fun send(cmd: XiaomiCommand, description: String) {
+        val ch = channel ?: throw DeviceException(ConnectionError.GattError(-1, "not connected"))
+        ch.send(cmd, description)
+    }
+
+    /** Sends [cmd] and waits for the reply with the same (type, subtype). */
+    private suspend fun request(cmd: XiaomiCommand, description: String, replyKey: Pair<Int, Int> = cmd.key): XiaomiCommand =
+        pending.await(replyKey, responseTimeoutMs) { send(cmd, description) }
+
+    private suspend fun dispatch(cmd: XiaomiCommand) {
+        // State updates are applied whether or not someone is waiting for the reply.
+        when (cmd.key) {
+            CommandType.SYSTEM to XiaomiMessages.System.CMD_BATTERY ->
+                XiaomiMessages.System.parseBattery(cmd)?.let { _battery.value = it }
+            CommandType.SYSTEM to XiaomiMessages.System.CMD_DEVICE_INFO ->
+                XiaomiMessages.System.parseDeviceInfo(cmd)?.let { _info.value = it }
+        }
+        if (pending.complete(cmd.key, cmd)) return
+
+        when (cmd.key) {
+            CommandType.SYSTEM to XiaomiMessages.System.CMD_FIND_PHONE ->
+                XiaomiMessages.System.parseFindPhone(cmd)?.let { _events.emit(DeviceEvent.FindPhone(it)) }
+            CommandType.NOTIFICATION to XiaomiMessages.Notification.CMD_DISMISS ->
+                XiaomiMessages.Notification.parseDismissedIds(cmd).forEach { _events.emit(DeviceEvent.NotificationDismissed(it)) }
+            CommandType.NOTIFICATION to XiaomiMessages.Notification.CMD_CALL_REJECT ->
+                _events.emit(DeviceEvent.CallAction(DeviceEvent.CallAction.Action.REJECT))
+            CommandType.NOTIFICATION to XiaomiMessages.Notification.CMD_CALL_IGNORE ->
+                _events.emit(DeviceEvent.CallAction(DeviceEvent.CallAction.Action.IGNORE))
+            CommandType.MUSIC to XiaomiMessages.Music.CMD_MUSIC_GET -> _events.emit(DeviceEvent.MusicStateRequested)
+            CommandType.MUSIC to XiaomiMessages.Music.CMD_MUSIC_BUTTON ->
+                XiaomiMessages.Music.parseButton(cmd)?.let { _events.emit(DeviceEvent.MusicControl(it)) }
+            CommandType.HEALTH to XiaomiMessages.Health.CMD_REALTIME_STATS_EVENT ->
+                XiaomiMessages.Health.parseRealtime(cmd)?.let { s ->
+                    s.heartRate?.takeIf { it in 25..250 }?.let { _events.emit(DeviceEvent.RealtimeHeartRate(it)) }
+                    s.steps?.let { _events.emit(DeviceEvent.Steps(it)) }
+                }
+            CommandType.SYSTEM to XiaomiMessages.System.CMD_BATTERY,
+            CommandType.SYSTEM to XiaomiMessages.System.CMD_DEVICE_INFO -> Unit
+            else -> internal("Unhandled command ${cmd.type},${cmd.subtype}")
+        }
+    }
+
+    private suspend fun syncTimeInternal() {
+        send(XiaomiMessages.System.setClock(Instant.ofEpochMilli(deps.clock()), deps.zone(), use24HourClock()), "set time")
+    }
+
+    private fun requireReady() {
+        if (_state.value != ConnectionState.Ready) throw DeviceException(ConnectionError.GattError(-1, "device not ready"))
+    }
+
+    private fun internal(summary: String, error: Boolean = false) =
+        deps.log.log(ProtocolEvent(deps.clock(), address, Direction.INTERNAL, "xiaomi", summary, isError = error, sensitivity = Sensitivity.PUBLIC))
+
+    // ---- Features --------------------------------------------------------------------------------
+
+    private val timeSync = object : TimeSyncFeature {
+        override suspend fun syncTime(nowEpochMs: Long, zone: java.time.ZoneId) {
+            requireReady()
+            send(XiaomiMessages.System.setClock(Instant.ofEpochMilli(nowEpochMs), zone, use24HourClock()), "set time")
+        }
+    }
+
+    private val notifications = object : NotificationFeature {
+        override suspend fun sendNotification(notification: WearNotification) {
+            requireReady()
+            synchronized(notificationPackages) { notificationPackages[notification.id] = notification.sourcePackage }
+            send(XiaomiMessages.Notification.send(notification, deps.zone()), "notification")
+        }
+
+        override suspend fun removeNotification(notificationId: Int) {
+            requireReady()
+            val pkg = synchronized(notificationPackages) { notificationPackages.remove(notificationId) } ?: return
+            send(XiaomiMessages.Notification.dismiss(notificationId, pkg), "dismiss notification")
+        }
+    }
+
+    private val calls = object : CallFeature {
+        override suspend fun setCallState(call: IncomingCall?, state: CallState) {
+            requireReady()
+            when (state) {
+                CallState.RINGING -> send(XiaomiMessages.Notification.incomingCall(call ?: IncomingCall(null, null), deps.clock(), deps.zone()), "incoming call")
+                CallState.ANSWERED, CallState.ENDED -> send(XiaomiMessages.Notification.callEnded(), "call ended")
+            }
+        }
+    }
+
+    private val alarms = object : AlarmFeature {
+        @Volatile
+        private var lastMax: Int? = null
+        override val maxAlarms: Int? get() = lastMax
+
+        override suspend fun readAlarms(): List<Alarm> {
+            requireReady()
+            val reply = request(XiaomiMessages.Schedule.getAlarms(), "get alarms")
+            val list = XiaomiMessages.Schedule.parseAlarms(reply)
+                ?: throw DeviceException(ConnectionError.ProtocolError("Alarm list missing in reply"))
+            lastMax = list.maxAlarms
+            return list.alarms
+        }
+
+        override suspend fun saveAlarm(alarm: Alarm): Alarm {
+            requireReady()
+            if (alarm.id == null) {
+                val ack = request(XiaomiMessages.Schedule.create(alarm), "create alarm")
+                val id = XiaomiMessages.Schedule.parseAckId(ack)
+                // Verify by reading back: never report success the device did not confirm.
+                val stored = readAlarms()
+                return stored.firstOrNull { it.id == id }
+                    ?: stored.firstOrNull { it.hour == alarm.hour && it.minute == alarm.minute && it.repeatDays == alarm.repeatDays }
+                    ?: throw DeviceException(ConnectionError.ProtocolError("Created alarm not found on device"))
+            }
+            send(XiaomiMessages.Schedule.edit(alarm), "edit alarm")
+            return readAlarms().firstOrNull { it.id == alarm.id && it == alarm.copy(label = "") }
+                ?: throw DeviceException(ConnectionError.ProtocolError("Edited alarm not confirmed by device"))
+        }
+
+        override suspend fun deleteAlarm(alarmId: Int) {
+            requireReady()
+            send(XiaomiMessages.Schedule.delete(listOf(alarmId)), "delete alarm")
+            if (readAlarms().any { it.id == alarmId }) {
+                throw DeviceException(ConnectionError.ProtocolError("Alarm $alarmId still present after delete"))
+            }
+        }
+    }
+
+    private val realtime = object : RealtimeHeartRateFeature {
+        override suspend fun setRealtimeHeartRate(enabled: Boolean) {
+            requireReady()
+            send(XiaomiMessages.Health.realtime(enabled), if (enabled) "realtime start" else "realtime stop")
+        }
+    }
+
+    private val music = object : MusicFeature {
+        override suspend fun sendMusicState(state: MusicState) {
+            requireReady()
+            send(XiaomiMessages.Music.state(state), "music state")
+        }
+    }
+
+    private val find = object : FindDeviceFeature {
+        override suspend fun findDevice(start: Boolean) {
+            requireReady()
+            send(XiaomiMessages.System.findWatch(start), "find watch")
+        }
+    }
+
+    private val features: Map<KClass<out DeviceFeature>, Pair<Capability, DeviceFeature>> = mapOf(
+        TimeSyncFeature::class to (Capability.TIME_SYNC to timeSync),
+        NotificationFeature::class to (Capability.NOTIFICATIONS to notifications),
+        CallFeature::class to (Capability.CALL_NOTIFICATIONS to calls),
+        AlarmFeature::class to (Capability.ALARMS to alarms),
+        RealtimeHeartRateFeature::class to (Capability.HEART_RATE_REALTIME to realtime),
+        MusicFeature::class to (Capability.MUSIC_CONTROL to music),
+        FindDeviceFeature::class to (Capability.FIND_DEVICE to find),
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : DeviceFeature> feature(type: KClass<T>): T? {
+        val (cap, impl) = features[type] ?: return null
+        return if (cap in _capabilities.value) impl as T else null
+    }
+
+    companion object {
+        /** Secret name under which the 16-byte auth key is stored. */
+        const val AUTH_KEY_SECRET = "xiaomi_auth_key"
+
+    }
+}
