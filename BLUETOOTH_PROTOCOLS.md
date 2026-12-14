@@ -553,6 +553,25 @@ Find phone: watch `11` start, phone answers `12 01` (the watch sends the mode on
 * Default encryption before the services list arrives: alarms off, notifications on (each service's
   constructor, `super(support, false)` / `super(support, true)`); the list overrides it.
 
+**Live heart rate `0x001d`** (`J/devices/huami/Huami2021Service.java:94-104`; `Z/ZeppOsSupport.java:394-417, 1499-1523`):
+* Phone `04 | mode`: `01` start, `02` continue, `00` stop. GB sends "continue" when realtime is
+  already on; its live screen re-enables every second, "have to enable it again and again to keep
+  it measuring" (`J/activities/charts/LiveActivityFragment.java:350-351`). How long a watch keeps
+  measuring without it: UNKNOWN.
+* Values arrive on the standard Heart Rate Measurement characteristic `0x2A37`, which GB subscribes
+  to with the start command (`H/HuamiSupport.java:1620-1628`). GB accepts only `00 | bpm`
+  (`H/HuamiSupport.java:2404-2417`).
+* Watch `05 | status` = acknowledgement (GB: "Seems to be 0 on success"); `06 01` fell asleep,
+  `06 00` woke up.
+
+**Live steps `0x0016`** (constants `J/devices/huami/Huami2021Service.java:49-56`;
+`Z/ZeppOsSupport.java:604-609, 1564-1588`; record `H/HuamiSupport.java:2419-2435`):
+* Phone `03` = today's steps; reply `04 | status | 13-byte record` (15 bytes in all).
+* Phone `05 | 01/00` = live updates on/off; watch `06 | status | enabled`.
+* Watch `07 | 13-byte record` (14 bytes in all) = live update.
+* Record: byte 0 unknown, bytes 1-2 steps (u16 LE), 10 bytes unread. GB treats the value as the
+  day's running count.
+
 **Implementation status (2026-12-14):** every message above has an encoder or parser in
 `device/zeppos/src/main/kotlin/dev/wearbridge/device/zeppos/services/`, tested in
 `ZeppOsServicesTest` against bytes assembled by hand from the cited code (CONFIRMED-TEST for the
@@ -560,9 +579,10 @@ encoding, not for watch behaviour). Deliberate differences from GB: replies that
 impossible values (battery level outside 0-100, alarm hour 24, slot 10, repeat bit 7) are refused
 instead of stored or defaulted (GB reports 50 % for a short battery record); NUL is removed from
 notification strings; the body is cut without splitting a surrogate pair; all notifications use
-type `FA` and offer no reply; the watch's "mute call" maps to WearBridge's MUTE (GB: IGNORE).
+type `FA` and offer no reply; the watch's "mute call" maps to WearBridge's MUTE (GB: IGNORE);
+steps messages of the wrong length are refused (GB logs and drops them).
 
-Not read yet: heart rate (`0x001d`), steps (`0x0016`), music, weather, activity fetch, device settings
+Not read yet: music, weather, activity fetch, device settings
 (config service). Model detection: GB matches Zepp OS models by Bluetooth name per coordinator;
 the list was not extracted.
 
