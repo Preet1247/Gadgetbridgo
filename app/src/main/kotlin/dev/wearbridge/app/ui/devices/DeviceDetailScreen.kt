@@ -72,6 +72,13 @@ import dev.wearbridge.core.ui.explanation
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import dev.wearbridge.core.bluetooth.BluetoothPermissions
+import dev.wearbridge.core.model.AppFeature
+import dev.wearbridge.core.model.ConnectionError
+import dev.wearbridge.core.model.PermissionPolicy
 
 @Composable
 fun DeviceDetailScreen(padding: PaddingValues, address: String, onForgotten: () -> Unit) {
@@ -284,9 +291,16 @@ private fun Header(d: DeviceSnapshot, onConnect: () -> Unit, onDisconnect: () ->
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(12.dp))
+            val context = LocalContext.current
+            val needed = remember { PermissionPolicy.runtimePermissionsFor(AppFeature.BLUETOOTH, Build.VERSION.SDK_INT) }
+            val grant = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                if (needed.all { p -> BluetoothPermissions.granted(context, p) }) onConnect()
+            }
             when {
                 d.isReady || d.state.isActive || d.state is ConnectionState.WaitingToReconnect ->
                     OutlinedButton(onClick = onDisconnect) { Text("Disconnect") }
+                state is ConnectionState.Failed && state.error is ConnectionError.PermissionMissing && needed.isNotEmpty() ->
+                    FilledTonalButton(onClick = { grant.launch(needed.toTypedArray()) }) { Text("Allow Bluetooth access") }
                 else -> FilledTonalButton(onClick = onConnect) { Text("Connect") }
             }
         }

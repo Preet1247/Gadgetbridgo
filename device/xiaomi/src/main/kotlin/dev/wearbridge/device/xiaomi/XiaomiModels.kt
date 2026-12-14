@@ -20,7 +20,7 @@ import dev.wearbridge.core.model.Transport
 
 /**
  * Xiaomi "protobuf protocol" models. Name patterns and transports come from Gadgetbridge
- * coordinators (snapshot a0948ee, see docs/DEVICE_COMPATIBILITY.md), except where marked INFERRED.
+ * coordinators (snapshot a0948ee, see DEVICE_COMPATIBILITY.md), except where marked INFERRED.
  *
  * Capabilities listed are those WearBridge's driver implements for the model; they are a subset of
  * what Gadgetbridge supports.

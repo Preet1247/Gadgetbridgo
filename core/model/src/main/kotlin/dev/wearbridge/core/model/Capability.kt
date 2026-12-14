@@ -28,7 +28,7 @@ enum class Capability {
 
 /**
  * How confident we are that an implementation works. Shown to the user; never upgraded without
- * evidence (see docs/DEVICE_COMPATIBILITY.md).
+ * evidence (see DEVICE_COMPATIBILITY.md).
  */
 enum class SupportLevel {
     /** Verified on physical hardware, with documented firmware/Android versions. */

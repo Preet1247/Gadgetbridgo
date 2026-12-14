@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatter
 /**
  * Typed builders/parsers for the subset of Xiaomi commands WearBridge implements. Field numbers and
  * subtypes are taken from Gadgetbridge's xiaomi.proto and Xiaomi*Service classes (snapshot a0948ee);
- * see docs/BLUETOOTH_PROTOCOLS.md for the reliability of each.
+ * see BLUETOOTH_PROTOCOLS.md for the reliability of each.
  */
 object XiaomiMessages {
     // ---- Auth (type 1) -------------------------------------------------------------------------

@@ -1,0 +1,56 @@
+# Known limitations
+
+Everything WearBridge does **not** do yet, or does with caveats. Nothing here is hidden in the
+UI: support levels and unsupported features are shown on the device screens. Items are removed
+only when fixed and verified. The fix is then recorded in [CHANGELOG.md](CHANGELOG.md).
+
+## 1. Verification gaps (most important)
+
+| # | Limitation | Impact | What closes it |
+|---|---|---|---|
+| L1 | **No physical hardware has been tested.** Every device driver is tested only against the in-repo simulator and known-answer vectors. | Real devices may behave differently (timing, unexpected messages, firmware differences). No model is `HARDWARE_VERIFIED`. | Hardware test plan in [TESTING_REPORT.md](TESTING_REPORT.md) §5 on a device owned by a tester |
+| L2 | **The Android modules have not been built with the Android Gradle Plugin.** They type-check against the Android framework and Compose APIs, but Google Maven is not reachable from the development environment. | Room SQL validation, resource/manifest merging, R8 and lint have not run. The first CI build may surface errors. | First green run of `.github/workflows/android.yml` |
+| L3 | **Code has not been pushed yet.** The GitHub push was refused (403: the Claude GitHub App lacks access to the repository). | CI cannot run and no APK can be produced. | Grant repository access, then push the branch |
+| L4 | **Xiaomi Smart Band 10, 11 and 11 Pro are `INFERRED`.** They are newer than the reference source (Gadgetbridge 0.83.0). Their Bluetooth names and use of the SPP protocol are assumptions based on Smart Band 9. | Pairing may fail, or features may differ. The UI labels them "Experimental", with the explanation "Not in the reference source; may not work". | One successful hardware test per model with a redacted protocol log |
+| L5 | The simulator was written from the same notes as the driver. | Shared misunderstandings are not caught by end-to-end tests. | Hardware tests. Crypto and framing are additionally anchored by independent vectors. |
+
+## 2. Device support
+
+| # | Limitation | Notes |
+|---|---|---|
+| D1 | **Xiaomi BLE transport is not implemented.** BLE-only Xiaomi models (Smart Band 8, 8 Active, 7 Pro, Redmi Watch 2/2 Lite, Redmi Smart Band 2/Pro, Mi Watch Lite, Mi Watch Color Sport) are `DETECTION_ONLY`. | Gadgetbridge implements them via `XiaomiBleSupport`. Next device milestone. |
+| D2 | Models that support both transports (Redmi Watch 3 / 3 Active, Watch S1 / S1 Active) use Classic (SPP) only. | |
+| D3 | **Amazfit / Zepp OS, Huawei, Garmin and other families have no driver.** | Protocol notes are in [BLUETOOTH_PROTOCOLS.md](BLUETOOTH_PROTOCOLS.md) and [docs/research/OTHER_PROTOCOLS.md](docs/research/OTHER_PROTOCOLS.md). |
+| D4 | **Pairing keys must be supplied by the user.** Xiaomi devices need a 16-byte per-device key. WearBridge does not obtain it for you: it never contacts a vendor cloud, and never extracts keys from other apps or other people's devices. | The pairing screen explains the format. Obtaining your own device's key is your responsibility. |
+| D5 | Firmware updates, watch faces, and app installation on the watch are not supported. | Out of scope until basic features are hardware-verified. Firmware flashing risks bricking devices, so it will only be added with hardware tests. |
+
+## 3. Features
+
+| # | Limitation | Notes |
+|---|---|---|
+| F1 | **Activity history, sleep and workout sync are not implemented.** Only realtime heart rate and today's step count (pushed by the watch) are stored. The Health screen shows those, and its sleep and activity sections show empty states. | Gadgetbridge's Xiaomi activity file format is documented in the research notes. Implementation needs hardware to validate. |
+| F2 | **Weather is not supported.** There is no offline weather source, and WearBridge has no network access (ADR-004). | A future optional companion app or a local provider (another app broadcasting weather) could supply data. |
+| F3 | **Calls cannot be answered or rejected from the watch.** That needs `ANSWER_PHONE_CALLS`, which WearBridge avoids. A reject or answer press on the watch is logged and ignored. | Calls are detected from the dialer notification (ADR-005). |
+| F4 | **Caller identity relies on the dialer notification.** Some dialers show "Incoming call" without a name. Some dialers on Android 11 and older don't use a full-screen intent, so their calls may not be detected. | No contacts permission by design. |
+| F5 | No SMS replies, canned responses, calendar sync, contacts sync, DND sync, camera remote, GPS forwarding or AGPS. | All of these need permissions WearBridge deliberately avoids or network access. |
+| F6 | Device settings (display, wrist gestures, health monitoring intervals and similar) are not exposed. | `Capability.DEVICE_SETTINGS` exists but no driver implements it. |
+| F7 | Music control depends on notification-listener access (Android media-session rule). | |
+
+## 4. Platform and reliability
+
+| # | Limitation | Notes |
+|---|---|---|
+| P1 | No `WAKE_LOCK`. Reconnect backoff timers may be deferred in Doze. | To be measured on hardware. Adding a short wake lock around reconnect attempts is the fallback. |
+| P2 | Battery optimisation exemption is not requested. Some OEMs (Xiaomi MIUI/HyperOS, Huawei EMUI, Samsung) kill foreground services aggressively. | The privacy screen shows whether the app is exempt. Users may need to allow background activity in OEM settings. Companion Device Manager association is under evaluation. |
+| P3 | A wearable usually accepts only one companion app at a time. Using WearBridge and the vendor app together will cause disconnects. | Shown as a hint on the Add-device screen. |
+| P4 | Export and import cover devices, notification rules and health data, but not app settings. Import upserts rows by primary key, so a re-imported sample replaces the existing one. There is no smarter merge, and the file is parsed fully before writing. | Import is intended for restoring to a fresh install. |
+| P5 | The protocol log is in memory only. It is lost when the process dies and capped at 2,000 events. | Deliberate, for privacy. |
+| P6 | Device-to-device transfer copies the database and settings but not pairing keys (they are Keystore-bound). After moving to a new phone, re-enter each device's key. | By design (ADR-006). |
+| P7 | No UI tests or performance measurements yet. | See TESTING_REPORT.md. |
+
+## 5. Security notes
+
+See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for the full audit. Protocol-level weaknesses that
+belong to the device protocol itself, not to WearBridge, are listed there: for example how Xiaomi
+SPP v2 uses AES-CTR. WearBridge implements the protocol as the device requires and cannot
+change it.
