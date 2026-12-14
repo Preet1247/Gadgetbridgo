@@ -44,6 +44,9 @@ Versions follow semantic versioning once the first release is tagged.
   device compatibility, testing report, known limitations, release guide.
 
 ### Changed
+- Heart-rate charts and the latest reading use a new time index instead of scanning the whole
+  table. With a year of data this is roughly 20 to 500 times faster (measured with SQLite on a
+  desktop).
 - Music volume key: the watch's requested volume is compared with the phone's media volume to
   step up or down, as Gadgetbridge does (was: requested volume ≥ 50 meant up).
 - SPP v2 data packets are acknowledged after they are handled, as in Gadgetbridge (was: before).
@@ -66,6 +69,8 @@ Versions follow semantic versioning once the first release is tagged.
 - A sleep-stages file with a valid checksum but a corrupt bed or wake-up time created a sleep
   session spanning decades. Nights longer than 24 h between bed and wake-up time are now
   refused (audit L21, found by fuzzing).
+- Demo watch heart rate and sleep no longer appear next to a real watch's data on Home and
+  Health; they are shown only for periods without real data (KNOWN_LIMITATIONS F10).
 - Bluetooth Classic link close in a cancelled coroutine leaked the socket (H2). `core/security`
   referenced a deleted Gradle script, breaking every Android build and the INTERNET guard (H3).
 - Pairing could race with the device list (M1). Same-key requests failed instead of waiting (M5).

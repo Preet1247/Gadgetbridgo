@@ -63,7 +63,7 @@ class HealthViewModel(c: AppContainer) : ViewModel() {
 
     private val heartRate = range.flatMapLatest { r ->
         val now = System.currentTimeMillis() / 1000
-        c.database.health().observeHeartRateSince(now - r.seconds).map { list ->
+        c.database.health().observeHeartRateSince(now - r.seconds, DemoWatch.ADDRESS).map { list ->
             Triple(r, now - r.seconds, list.map { it.timestampEpochSec to it.bpm })
         }
     }
@@ -73,7 +73,7 @@ class HealthViewModel(c: AppContainer) : ViewModel() {
         (0L..6L).map { i -> firstDay.plusDays(i).let { d -> d to (byDay[d.toEpochDay()] ?: 0) } }
     }
 
-    private val sleep = c.database.health().observeSleepSince(System.currentTimeMillis() / 1000 - 7 * 86_400L)
+    private val sleep = c.database.health().observeSleepSince(System.currentTimeMillis() / 1000 - 7 * 86_400L, DemoWatch.ADDRESS)
         .map { groupSleepNights(it) }
 
     val ui: StateFlow<HealthUi> = combine(heartRate, steps, sleep) { (r, from, hr), st, sl ->

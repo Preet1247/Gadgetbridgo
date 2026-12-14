@@ -44,7 +44,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Simulated Xiaomi watch with fault injection and activity files | used by the end-to-end, sync, robustness and DeviceManager tests |
 | Android Bluetooth layer (RFCOMM, GATT queue, scanner, bonding, adapter state) | type-checked |
 | Keystore secret store | type-checked |
-| Room storage, DataStore settings, export/import (streamed, validated) | type-checked; changed SQL run on SQLite; 4 Robolectric tests written (not run) |
+| Room storage, DataStore settings, export/import (streamed, validated); demo data hidden where real data exists | type-checked; changed SQL run on SQLite; 5 Robolectric tests written (not run) |
 | Compose UI: Home, Devices (scan/pair/detail/alarms/activity sync), Health (incl. sleep nights), Notifications, Settings, Privacy dashboard, Protocol log, About | type-checked |
 | DeviceManager (one loop per device, backoff, Bluetooth-off handling, user-initiated reconnect, persistence, activity sync) | 17 tests against the simulator |
 | Notification bridge without phone/contacts permissions | 8 rule tests |
@@ -103,3 +103,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Activity and sleep sync for Xiaomi SPP (W1+W2, `27bf153`), reviewed and re-tested by the lead. |
 | 2026-12-14 | Second audit fix batch (`3275075`): every high and medium finding is now fixed. JVM 80/80, app 33/33. Push still blocked (403). |
 | 2026-12-14 | Parser fuzz tests added (90 JVM tests); they found and fixed audit L21. Upstream GB 0.87.0 reportedly added Smart Band 10 (secondary evidence only, recorded in DEVICE_COMPATIBILITY). BLE transport started. Push still blocked (403). |
+| 2026-12-14 | Demo heart rate and sleep hidden where real data exists (F10); time index on heart rate. |

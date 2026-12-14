@@ -12,6 +12,10 @@ import androidx.room.withTransaction
  * Migration policy: every schema change bumps [version] and adds an explicit Migration (schemas are
  * exported to core/storage/schemas). Destructive fallback is deliberately NOT enabled: losing a
  * user's health history silently is unacceptable.
+ *
+ * Exception, until the first build: version 1 has never been built, exported or installed
+ * (SECURITY_AUDIT L20), so it is still being defined and changes to it need no migration. The
+ * schema the first CI build exports is version 1; from then on the policy above applies.
  */
 @Database(
     entities = [

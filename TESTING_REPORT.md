@@ -11,7 +11,7 @@ are kept in the history at the end.
 | Protocol, crypto, framing, engine, Xiaomi driver, activity sync (JVM modules) | ✅ **90 tests, 0 failures** | `./gradlew -Pwearbridge.jvmOnly=true jvmTests` |
 | App logic: notification rules, auth keys, DeviceManager with simulated watch, activity rows, sleep nights | ✅ **33 tests, 0 failures** | JVM harness (see §3). In CI, `./gradlew :app:testDebugUnitTest` |
 | Android modules compile | ⚠️ **Type-checked only** | Kotlin compiler against the Android 16 framework (`android-all`) and Compose Multiplatform 1.8.2 desktop jars, with small stubs for androidx APIs. No errors, no warnings except known Room annotation-target notes. |
-| Room code generation, schema export, Robolectric storage tests (4) | ❌ **Not run** | Needs the Android Gradle Plugin from Google Maven, which this environment cannot reach. The SQL of the two queries changed on 2026-12-14 (daily step totals, export paging) was run against SQLite 3.53 with Python, including `EXPLAIN QUERY PLAN`; that is not Room's KSP validation. |
+| Room code generation, schema export, Robolectric storage tests (5) | ❌ **Not run** | Needs the Android Gradle Plugin from Google Maven, which this environment cannot reach. The SQL of the queries changed on 2026-12-14 (daily step totals, export paging, demo filtering for heart rate and sleep) was run against SQLite 3.53 with Python, including `EXPLAIN QUERY PLAN` and the new Robolectric test's scenario; that is not Room's KSP validation. |
 | APK assembly, R8, resource merge, lint | ❌ **Not run** | Same reason. CI workflow prepared (`.github/workflows/android.yml`) |
 | UI tests | ❌ None yet | Planned: Compose UI tests for navigation, permission denial, error rendering |
 | Physical hardware | ❌ **None** | No wearable is available to the team. Nothing is hardware-verified. |
@@ -48,8 +48,8 @@ are kept in the history at the end.
 * `ActivityRowsTest` (3): step days follow the local calendar; heart-rate rows only for minutes with a reading; sleep without stages is kept as one unknown span.
 * `SleepNightsTest` (2): spans are grouped into nights per device, newest first; an unknown stage name counts as unknown.
 
-### core/storage — `StorageTest` (4, Robolectric; not yet run)
-* daily steps keep the highest value per day, and the daily total takes the highest device (not the sum) and ignores demo rows on days with real data; forgetting a device removes its data; export then import restores everything; pruning applies retention.
+### core/storage — `StorageTest` (5, Robolectric; not yet run)
+* daily steps keep the highest value per day, and the daily total takes the highest device (not the sum) and ignores demo rows on days with real data; heart-rate and sleep queries hide demo rows where a real device has data in the period, and show them otherwise; forgetting a device removes its data; export then import restores everything; pruning applies retention.
 
 ## 3. How the Android code was checked without the Android Gradle Plugin
 
@@ -137,3 +137,4 @@ Android version and phone model in [DEVICE_COMPATIBILITY.md](DEVICE_COMPATIBILIT
 | 2026-12-14 | After the first audit fixes and the activity and sleep sync (`27bf153`): JVM suite 75/75, app tests 30/30 in the JVM harness; type-check clean. |
 | 2026-12-14 | After the second audit fix batch (`3275075`: H1, M3, M4, M6, L1, L3–L7, L11, L15, L19, SPPv2 ack after handling): JVM suite 80/80 (new `XiaomiRobustnessTest`), app tests 33/33 (four new DeviceManager tests, one replaced); type-check clean. New SQL checked with SQLite only. Still no AGP build, no hardware. |
 | 2026-12-14 | Parser fuzz tests (`ParserFuzzTest`, 10 tests): JVM suite 90/90. The fuzzer found one real bug, a sleep session spanning decades from a corrupt sleep-stages header (audit L21), fixed with a 24 h bed-to-wake limit and a regression test. App tests not affected (33/33 at the previous run). |
+| 2026-12-14 | Demo filtering for heart rate and sleep (F10) and a time index on `heart_rate`. SQL checked with SQLite 3.53: the new `StorageTest` scenario passes; with a year of per-minute samples (about 578,000 rows) a day's heart rate takes 0.6 ms instead of 13 ms and the latest reading under 0.1 ms instead of 53 ms (desktop, in memory). App tests 33/33, type-check clean. Room's own query check and the Robolectric test run only in CI. |

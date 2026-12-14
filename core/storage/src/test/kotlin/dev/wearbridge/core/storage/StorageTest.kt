@@ -47,7 +47,26 @@ class StorageTest {
         db.forgetDevice(a)
         assertNull(db.devices().get(a))
         assertEquals(1, db.health().heartRateCount())
-        assertEquals(70, db.health().observeLatestHeartRate().first()?.bpm)
+        assertEquals(70, db.health().observeLatestHeartRate("").first()?.bpm)
+    }
+
+    @Test
+    fun demoRowsAreHiddenWhereRealDataExists() = runTest {
+        val demo = "02:00:57:42:00:01"
+        db.health().insertHeartRate(listOf(HeartRateEntity(demo, 100, 90), HeartRateEntity(demo, 300, 95)))
+        db.health().insertSleep(listOf(SleepSpanEntity(demo, 1000, 2000, "DEEP")))
+        // Only demo data: it is shown.
+        assertEquals(95, db.health().observeLatestHeartRate(demo).first()?.bpm)
+        assertEquals(2, db.health().observeHeartRateSince(0, demo).first().size)
+        assertEquals(1, db.health().observeSleepSince(0, demo).first().size)
+        // Real data in the period: demo rows disappear, even newer ones.
+        db.health().insertHeartRate(listOf(HeartRateEntity(a, 200, 60)))
+        db.health().insertSleep(listOf(SleepSpanEntity(a, 1500, 2500, "LIGHT")))
+        assertEquals(60, db.health().observeLatestHeartRate(demo).first()?.bpm)
+        assertEquals(listOf(60), db.health().observeHeartRateSince(0, demo).first().map { it.bpm })
+        assertEquals(listOf(a), db.health().observeSleepSince(0, demo).first().map { it.address })
+        // A period without real data still shows the demo rows.
+        assertEquals(listOf(95), db.health().observeHeartRateSince(250, demo).first().map { it.bpm })
     }
 
     @Test

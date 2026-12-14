@@ -49,11 +49,26 @@ abstract class HealthDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertHeartRate(samples: List<HeartRateEntity>)
 
-    @Query("SELECT * FROM heart_rate WHERE timestampEpochSec >= :fromEpochSec ORDER BY timestampEpochSec")
-    abstract fun observeHeartRateSince(fromEpochSec: Long): Flow<List<HeartRateEntity>>
+    /**
+     * Heart rate since [fromEpochSec]. Rows of [simulatedAddress] (the demo watch) are left out when
+     * any real device has a reading in the same period, so made-up values never appear next to real
+     * ones (KNOWN_LIMITATIONS F10).
+     */
+    @Query(
+        "SELECT * FROM heart_rate WHERE timestampEpochSec >= :fromEpochSec " +
+            "AND (address != :simulatedAddress COLLATE NOCASE OR NOT EXISTS (SELECT 1 FROM heart_rate AS r " +
+            "WHERE r.timestampEpochSec >= :fromEpochSec AND r.address != :simulatedAddress COLLATE NOCASE)) " +
+            "ORDER BY timestampEpochSec",
+    )
+    abstract fun observeHeartRateSince(fromEpochSec: Long, simulatedAddress: String): Flow<List<HeartRateEntity>>
 
-    @Query("SELECT * FROM heart_rate ORDER BY timestampEpochSec DESC LIMIT 1")
-    abstract fun observeLatestHeartRate(): Flow<HeartRateEntity?>
+    /** The latest real reading; the demo watch's latest only when no real device has a reading. */
+    @Query(
+        "SELECT * FROM heart_rate WHERE address != :simulatedAddress COLLATE NOCASE " +
+            "OR NOT EXISTS (SELECT 1 FROM heart_rate AS r WHERE r.address != :simulatedAddress COLLATE NOCASE) " +
+            "ORDER BY timestampEpochSec DESC LIMIT 1",
+    )
+    abstract fun observeLatestHeartRate(simulatedAddress: String): Flow<HeartRateEntity?>
 
     @Query("SELECT * FROM daily_steps WHERE address = :address AND epochDay = :epochDay")
     abstract suspend fun dailySteps(address: String, epochDay: Long): DailyStepsEntity?
@@ -90,8 +105,14 @@ abstract class HealthDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertSleep(spans: List<SleepSpanEntity>)
 
-    @Query("SELECT * FROM sleep_spans WHERE endEpochSec >= :fromEpochSec ORDER BY startEpochSec")
-    abstract fun observeSleepSince(fromEpochSec: Long): Flow<List<SleepSpanEntity>>
+    /** Sleep spans ending at or after [fromEpochSec]; demo rows only when no real device has any (F10). */
+    @Query(
+        "SELECT * FROM sleep_spans WHERE endEpochSec >= :fromEpochSec " +
+            "AND (address != :simulatedAddress COLLATE NOCASE OR NOT EXISTS (SELECT 1 FROM sleep_spans AS r " +
+            "WHERE r.endEpochSec >= :fromEpochSec AND r.address != :simulatedAddress COLLATE NOCASE)) " +
+            "ORDER BY startEpochSec",
+    )
+    abstract fun observeSleepSince(fromEpochSec: Long, simulatedAddress: String): Flow<List<SleepSpanEntity>>
 
     /** Sum of the per-minute steps of one device in [fromEpochSec, toEpochSec); 0 when there are none. */
     @Query(

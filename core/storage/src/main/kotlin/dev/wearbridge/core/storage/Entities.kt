@@ -18,7 +18,8 @@ data class DeviceEntity(
     val lastBatteryPercent: Int? = null,
 )
 
-@Entity(tableName = "heart_rate", primaryKeys = ["address", "timestampEpochSec"])
+/** Indexed by time: the charts and the latest reading query by time across devices. */
+@Entity(tableName = "heart_rate", primaryKeys = ["address", "timestampEpochSec"], indices = [Index("timestampEpochSec")])
 data class HeartRateEntity(
     val address: String,
     val timestampEpochSec: Long,

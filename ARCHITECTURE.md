@@ -163,6 +163,13 @@ DeviceManager (app)  ── one connection loop per device ──►  WearableDe
 * **Room** (`wearbridge.db`, schema exported to `core/storage/schemas`). Tables: `devices`,
   `heart_rate`, `daily_steps`, `activity_samples`, `sleep_spans`, `notification_apps`. Health
   queries are paged and bounded by time range. A retention setting prunes old samples (0 = keep).
+  Time-range queries use an index (`heart_rate.timestampEpochSec`, `sleep_spans.endEpochSec`).
+  The demo watch's rows are kept in the same tables, and every query that feeds Home or Health
+  shows them only where no real device has data (daily steps: per day; heart rate and sleep: per
+  queried period).
+* **Schema versions:** every change after the first build bumps the version and adds a
+  migration; destructive fallback is off. Version 1 has never been built or installed, so it is
+  defined by the schema the first CI build exports (SECURITY_AUDIT L20).
 * **DataStore** (`settings`): theme, forwarding, call alerts, reconnect, boot reconnect, protocol
   debug, retention. Privacy-sensitive options default to **off**.
 * **Secrets** live outside both: `KeystoreSecretStore` encrypts each device key with AES-256-GCM.

@@ -97,9 +97,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         today.flatMapLatest { day ->
             c.database.health().observeDailyStepTotals(day, DemoWatch.ADDRESS).map { list -> list.firstOrNull { it.epochDay == day }?.steps }
         },
-        c.database.health().observeLatestHeartRate(),
+        c.database.health().observeLatestHeartRate(DemoWatch.ADDRESS),
         today.flatMapLatest {
-            c.database.health().observeSleepSince(System.currentTimeMillis() / 1000 - 36 * 3600).map { spans ->
+            c.database.health().observeSleepSince(System.currentTimeMillis() / 1000 - 36 * 3600, DemoWatch.ADDRESS).map { spans ->
                 spans.filter { it.stage != SleepStage.AWAKE.name }.sumOf { it.endEpochSec - it.startEpochSec }.takeIf { it > 0 }
             }
         },
