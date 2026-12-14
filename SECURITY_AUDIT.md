@@ -55,11 +55,76 @@ reviewers understand the residual risk.
 | X1 | SPP v2 encrypts with AES-CTR using the session key as the IV, restarted for every packet. Every packet in a session in the same direction reuses the same keystream. | XIAOMI_PROTOCOL.md §3.6, §3.8; GB `XiaomiSppProtocolV2` | Two ciphertexts XOR to the XOR of their plaintexts. Over-the-air confidentiality relies mainly on the Bluetooth link encryption of the bonded RFCOMM connection. WearBridge uses secure (bonded) RFCOMM sockets only. |
 | X2 | One model (Redmi Smart Band Pro) sends invalid CCM tags. GB skips verification for it. | GB `RedmiSmartBandProCoordinator` | WearBridge keeps verification on for all other models (`XiaomiModels.skipMacCheck`). This is tested. |
 | X3 | The auth key is static per device pairing and is the root of trust. | §3.1 | Users must protect it. WearBridge stores it Keystore-encrypted and never transmits it. |
+| X4 | SPP v1 messages from the watch are decrypted with AES-CCM nonce counter 0 every time, so the watch reuses its (key, nonce) pair. | GB `XiaomiSppSupport` (v1 receive path) | Same class of weakness as X1. WearBridge matches GB because the watch dictates it. |
 
-## 5. Independent audit (Worker 7)
+## 5. Independent audit (Worker 7), 2026-12-14
 
-_Findings are being consolidated. This section is updated with each finding, its severity and
-its resolution._
+A read-only audit of the committed tree at `f3d5fdb` found 0 critical, 3 high, 7 medium, 20 low
+and 12 info findings. The lead re-checked every high and medium finding against the code before
+fixing it. Status: **Fixed** (commit given), **Open** (scheduled), **Accepted** (documented,
+no change).
+
+### High and medium
+
+| ID | Finding | Status |
+|---|---|---|
+| H1 | Device coroutines have no exception boundary: a malformed frame, or a write failing while sending an ack, can crash the app | Open: next, after the activity-sync change to the driver lands |
+| H2 | `AndroidRfcommLink.close()` threw in cancelled coroutines, leaking the socket and reader thread and leaving the link in DISCONNECTING | **Fixed** (`0e6f4b1`) |
+| H3 | `core/security` applied a deleted Gradle script and had no `compileSdk`, so every Android build, and with it the CI INTERNET guard, failed | **Fixed** (`0e6f4b1`) |
+| M1 | Race between `pair()` and the device-list observer can remove a device mid-pairing and leave two loops | Open |
+| M2 | Import read the whole file into memory with no bounds or validation; `runCatching` swallowed OutOfMemoryError | **Fixed** (`0e6f4b1`): streamed in one transaction, format marker first, value ranges, size and row caps |
+| M3 | Devices reconnect when the process starts (for example when the system binds the notification listener after boot) even with "Reconnect after restart" off | Open |
+| M4 | Frame length fields silently truncated to 16 bits; oversized commands desynchronise framing | Open |
+| M5 | Two concurrent requests with the same command key failed with `IllegalStateException` | **Fixed** (`0e6f4b1`): same-key requests are serialised; regression test added |
+| M6 | Music volume button mapped with an invented rule (`>= 50` = up); GB compares with the current volume | Open |
+| M7 | Protobuf length check could overflow and throw the wrong exception type | **Fixed** (`0e6f4b1`); regression test added |
+
+### Low
+
+| ID | Finding | Status |
+|---|---|---|
+| L1 | "Replace key" dialog shows the key in clear with autocorrect on | Open |
+| L2 | Keys from failed first-time pairings were never deleted | **Fixed** (`0e6f4b1`) |
+| L3 | Plaintext key copy is zeroed only on the success path | Open |
+| L4 | `close()` can destroy session keys while a send is encrypting (PLAUSIBLE) | Open |
+| L5 | Turning auto-connect off does not stop a running reconnect loop | Open |
+| L6 | `disconnect()` changes the loop without the structure lock | Open |
+| L7 | Removed devices are not disposed (their own scope lives on) | Open |
+| L8 | Retention pruning runs only at start-up and on change | Open |
+| L9 | "Delete all data" can be cancelled partway when leaving the screen | Open |
+| L10 | Track and artist were sent to the watch with no setting | **Fixed** (`0e6f4b1`): new setting, off by default |
+| L11 | "Steps today" adds the demo watch's steps to real ones | Open |
+| L12 | Home's "today" is computed once per ViewModel | Open |
+| L13 | MediaPlayer leaked when the find-phone sound cannot be prepared | **Fixed** (`0e6f4b1`) |
+| L14 | Region sent during auth differs from GB (country vs upper-cased language) | Open: needs GB comparison |
+| L15 | Dispatcher subscription could miss the first inbound frames (PLAUSIBLE) | Open |
+| L16 | A late GATT callback could complete the next operation of the same kind | **Fixed** (`0e6f4b1`): a timeout now drops the connection |
+| L17 | Keystore key creation not synchronised | **Fixed** (`0e6f4b1`) |
+| L18 | Any decrypt failure is reported as "no key" | Accepted: a transient Keystore error asks the user to re-enter the key, which is safe; no secret is exposed |
+| L19 | Export pages with LIMIT/OFFSET outside a transaction; ties can shift pages | Open |
+| L20 | Room schema not committed although `exportSchema = true` | Open: generated by the first AGP build, then committed (release checklist) |
+
+### Info
+
+| ID | Note | Status |
+|---|---|---|
+| I1 | SPP v2 AES-CTR keystream reuse (protocol property) | Accepted, see X1 |
+| I2 | SPP v1 inbound CCM uses nonce counter 0 for every message (protocol property, same as GB) | Accepted, see X4 |
+| I3 | Plaintext command frames accepted after the session is encrypted (same as GB) | Accepted for compatibility; revisit after hardware tests |
+| I4 | README "Backups" row did not mention device-to-device transfer of health data | **Fixed** (`0e6f4b1`) |
+| I5 | Exports are plaintext JSON with MAC addresses and health data | Open: add a warning in the export UI |
+| I6 | CI release build signed with the debug key | Accepted (documented in docs/RELEASE.md) |
+| I7, I8, I9 | Permissions, log hygiene, constant-time comparisons: checked and sound | — |
+| I10 | No SPDX headers in source files | Accepted; licence in LICENSE, README and About screen |
+| I11 | CI actions pinned to major tags, not commit SHAs | Open: needs SHAs looked up on GitHub |
+| I12 | The CI INTERNET guard never ran (because of H3); the lint comment contradicted `abortOnError` | **Fixed** (`0e6f4b1`) |
+
+Corrections to claims made earlier in this document:
+* "The protobuf parser rejects truncated input" was not true for overflowing lengths before M7
+  was fixed.
+* "The driver uses copies of the key" is true, but a failed authentication left a copy un-zeroed
+  (L3).
+* The CI INTERNET check had never actually run (H3).
 
 ## 6. Open items
 
