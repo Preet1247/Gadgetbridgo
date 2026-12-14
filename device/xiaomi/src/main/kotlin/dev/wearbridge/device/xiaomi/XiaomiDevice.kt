@@ -1,5 +1,9 @@
 package dev.wearbridge.device.xiaomi
 
+import dev.wearbridge.core.model.ActivityData
+import dev.wearbridge.core.model.ActivitySyncFeature
+import dev.wearbridge.core.model.ActivitySyncProgress
+import dev.wearbridge.core.model.ActivitySyncResult
 import dev.wearbridge.core.model.Alarm
 import dev.wearbridge.core.model.AlarmFeature
 import dev.wearbridge.core.model.BatteryInfo
@@ -31,6 +35,8 @@ import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.engine.OperationTimeoutException
 import dev.wearbridge.core.protocol.engine.PendingRequests
 import dev.wearbridge.core.protocol.transport.LinkState
+import dev.wearbridge.device.xiaomi.activity.ActivityFileAssembler
+import dev.wearbridge.device.xiaomi.activity.XiaomiActivityFetcher
 import dev.wearbridge.device.xiaomi.crypto.XiaomiCrypto
 import dev.wearbridge.device.xiaomi.proto.CommandType
 import dev.wearbridge.device.xiaomi.proto.XiaomiCommand
@@ -41,6 +47,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +61,7 @@ import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicLong
 
 import kotlin.coroutines.CoroutineContext
 import kotlin.reflect.KClass
@@ -100,6 +108,32 @@ class XiaomiDevice(
     private var dispatcher: Job? = null
     private var linkWatcher: Job? = null
 
+    /** Serialises activity syncs: one at a time per device. */
+    private val activitySyncLock = Mutex()
+
+    /** Receives activity-channel parts while a sync runs; null otherwise (parts are then dropped). */
+    @Volatile
+    private var activityParts: ActivityPartQueue? = null
+
+    /**
+     * Never blocks the dispatcher (which also delivers command replies); memory is bounded by
+     * [ACTIVITY_QUEUE_MAX_BYTES] instead of a part count.
+     */
+    private class ActivityPartQueue {
+        val channel = Channel<ByteArray>(Channel.UNLIMITED)
+        private val queuedBytes = AtomicLong()
+
+        fun offer(bytes: ByteArray): Boolean {
+            if (queuedBytes.addAndGet(bytes.size.toLong()) > ACTIVITY_QUEUE_MAX_BYTES || channel.trySend(bytes).isFailure) {
+                queuedBytes.addAndGet(-bytes.size.toLong())
+                return false
+            }
+            return true
+        }
+
+        suspend fun take(): ByteArray = channel.receive().also { queuedBytes.addAndGet(-it.size.toLong()) }
+    }
+
     /** Notification id -> source package, needed to dismiss on the watch. Bounded. */
     private val notificationPackages = object : LinkedHashMap<Int, String>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?) = size > 256
@@ -118,7 +152,14 @@ class XiaomiDevice(
             val ch = XiaomiSppChannel(deps.links.stream(address), scope, deps.log, deps.clock,
                 verifyMac = model.id !in XiaomiModels.skipMacCheck)
             channel = ch
-            dispatcher = scope.launch { ch.inbound.collect { if (it is XiaomiInbound.Command) dispatch(it.command) } }
+            dispatcher = scope.launch {
+                ch.inbound.collect {
+                    when (it) {
+                        is XiaomiInbound.Command -> dispatch(it.command)
+                        is XiaomiInbound.Activity -> onActivityPart(it.bytes)
+                    }
+                }
+            }
             ch.open()
 
             _state.value = ConnectionState.Authenticating
@@ -185,6 +226,7 @@ class XiaomiDevice(
         linkWatcher?.cancel()
         linkWatcher = null
         pending.failAll(DeviceException(ConnectionError.GattError(-1, "disconnected")))
+        activityParts?.channel?.close(DeviceException(ConnectionError.LinkLost("activity sync interrupted")))
         dispatcher?.cancel()
         dispatcher = null
         channel?.close()
@@ -263,6 +305,14 @@ class XiaomiDevice(
             CommandType.SYSTEM to XiaomiMessages.System.CMD_BATTERY,
             CommandType.SYSTEM to XiaomiMessages.System.CMD_DEVICE_INFO -> Unit
             else -> internal("Unhandled command ${cmd.type},${cmd.subtype}")
+        }
+    }
+
+    private fun onActivityPart(bytes: ByteArray) {
+        val sink = activityParts
+        when {
+            sink == null -> internal("Activity part outside a sync ignored (${bytes.size} bytes)")
+            !sink.offer(bytes) -> internal("Activity part dropped: queue full or sync ending (${bytes.size} bytes)", error = true)
         }
     }
 
@@ -377,6 +427,49 @@ class XiaomiDevice(
         }
     }
 
+    /** Marks an exception thrown by the caller's `onFile`, so it is rethrown unchanged. */
+    private class CallerFailure(val error: Exception) : Exception(error)
+
+    private val activitySync = object : ActivitySyncFeature {
+        override suspend fun syncActivity(
+            onProgress: (ActivitySyncProgress) -> Unit,
+            onFile: suspend (ActivityData) -> Unit,
+        ): ActivitySyncResult = activitySyncLock.withLock {
+            requireReady()
+            val ch = channel ?: throw DeviceException(ConnectionError.GattError(-1, "not connected"))
+            val parts = ActivityPartQueue()
+            activityParts = parts
+            val deliver: suspend (ActivityData) -> Unit = { data ->
+                try {
+                    onFile(data)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw CallerFailure(e)
+                }
+            }
+            try {
+                XiaomiActivityFetcher(::request, ::send, parts::take, { summary, error -> internal(summary, error) })
+                    .run(onProgress, deliver)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The device state machine is left to connect()/watchLink(); only the sync fails.
+                throw when {
+                    e is CallerFailure -> e.error
+                    channel !== ch || ch.linkState.value == LinkState.DISCONNECTED ->
+                        DeviceException(ConnectionError.LinkLost("activity sync interrupted"), e)
+                    e is DeviceException -> e
+                    e is OperationTimeoutException -> DeviceException(ConnectionError.Timeout(e.operation), e)
+                    else -> DeviceException(ConnectionError.ProtocolError("Activity sync failed: ${e.javaClass.simpleName}"), e)
+                }
+            } finally {
+                if (activityParts === parts) activityParts = null
+                parts.channel.cancel()
+            }
+        }
+    }
+
     private val features: Map<KClass<out DeviceFeature>, Pair<Capability, DeviceFeature>> = mapOf(
         TimeSyncFeature::class to (Capability.TIME_SYNC to timeSync),
         NotificationFeature::class to (Capability.NOTIFICATIONS to notifications),
@@ -386,6 +479,7 @@ class XiaomiDevice(
         MusicFeature::class to (Capability.MUSIC_CONTROL to music),
         FindDeviceFeature::class to (Capability.FIND_DEVICE to find),
         FindPhoneFeature::class to (Capability.FIND_PHONE to findPhone),
+        ActivitySyncFeature::class to (Capability.ACTIVITY_SYNC to activitySync),
     )
 
     @Suppress("UNCHECKED_CAST")
@@ -397,6 +491,13 @@ class XiaomiDevice(
     companion object {
         /** Secret name under which the 16-byte auth key is stored. */
         const val AUTH_KEY_SECRET = "xiaomi_auth_key"
+
+        /**
+         * WearBridge limit (not a protocol fact) on activity bytes queued while a sync runs: twice the
+         * largest accepted file. Parts beyond it are dropped; the file then fails its CRC or times out
+         * and is not acknowledged.
+         */
+        private const val ACTIVITY_QUEUE_MAX_BYTES = 2L * ActivityFileAssembler.MAX_FILE_BYTES
 
     }
 }

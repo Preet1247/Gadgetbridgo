@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Delete
@@ -33,6 +34,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.wearbridge.app.devices.ActivitySyncStatus
 import dev.wearbridge.app.devices.AuthKeys
 import dev.wearbridge.app.devices.DeviceSnapshot
 import dev.wearbridge.app.ui.Format
@@ -80,12 +83,14 @@ import dev.wearbridge.core.model.AppFeature
 import dev.wearbridge.core.model.ConnectionError
 import dev.wearbridge.core.model.PermissionPolicy
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeviceDetailScreen(padding: PaddingValues, address: String, onForgotten: () -> Unit) {
     val vm = appViewModel(key = "device-$address") { DeviceDetailViewModel(it, address) }
     val device by vm.device.collectAsStateWithLifecycle()
     val alarms by vm.alarms.collectAsStateWithLifecycle()
     val realtime by vm.realtimeHeartRate.collectAsStateWithLifecycle()
+    val activitySync by vm.activitySync.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbar.current
 
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -107,7 +112,7 @@ fun DeviceDetailScreen(padding: PaddingValues, address: String, onForgotten: () 
         item { Header(d, onConnect = vm::connect, onDisconnect = { vm.disconnect() }) }
 
         item {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (Capability.FIND_DEVICE in d.capabilities) {
                     FilledTonalButton(onClick = { vm.findDevice() }, enabled = ready) {
                         Icon(Icons.Outlined.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -122,7 +127,18 @@ fun DeviceDetailScreen(padding: PaddingValues, address: String, onForgotten: () 
                         Text("Sync time")
                     }
                 }
+                if (Capability.ACTIVITY_SYNC in d.capabilities) {
+                    FilledTonalButton(onClick = { vm.syncActivity() }, enabled = ready && activitySync !is ActivitySyncStatus.Running) {
+                        Icon(Icons.AutoMirrored.Outlined.DirectionsWalk, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Sync activity")
+                    }
+                }
             }
+        }
+
+        if (Capability.ACTIVITY_SYNC in d.capabilities) {
+            activitySync?.let { status -> item { ActivitySyncLine(status) } }
         }
 
         if (Capability.HEART_RATE_REALTIME in d.capabilities) {
@@ -287,7 +303,7 @@ private fun Header(d: DeviceSnapshot, onConnect: () -> Unit, onDisconnect: () ->
                 Text(state.error.hint, style = MaterialTheme.typography.bodySmall)
             }
             Text(
-                "Last connected ${Format.relative(d.lastConnectedAtEpochMs).lowercase()} · time synced ${Format.relative(d.lastSyncAtEpochMs).lowercase()}",
+                "Last connected ${Format.relative(d.lastConnectedAtEpochMs).lowercase()} · last sync ${Format.relative(d.lastSyncAtEpochMs).lowercase()}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(12.dp))
@@ -305,6 +321,42 @@ private fun Header(d: DeviceSnapshot, onConnect: () -> Unit, onDisconnect: () ->
             }
         }
     }
+}
+
+@Composable
+private fun ActivitySyncLine(status: ActivitySyncStatus) {
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+        when (status) {
+            is ActivitySyncStatus.Running -> {
+                Text(
+                    if (status.filesTotal == 0) "Syncing activity: reading the file list…"
+                    else "Syncing activity: file ${minOf(status.filesDone + 1, status.filesTotal)} of ${status.filesTotal}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(4.dp))
+                if (status.filesTotal == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LinearProgressIndicator(progress = { status.filesDone.toFloat() / status.filesTotal }, modifier = Modifier.fillMaxWidth())
+            }
+            is ActivitySyncStatus.Done -> Text(activitySyncSummary(status), style = MaterialTheme.typography.bodySmall)
+            is ActivitySyncStatus.Failed -> Text(
+                "Activity sync failed ${Format.relative(status.atEpochMs).lowercase()}: ${status.message}. Files not yet confirmed stay on the wearable.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+private fun activitySyncSummary(s: ActivitySyncStatus.Done): String = buildString {
+    append("Activity synced ${Format.relative(s.atEpochMs).lowercase()}: ")
+    if (s.filesListed == 0) {
+        append("nothing new on the wearable.")
+        return@buildString
+    }
+    append("${s.filesImported} of ${s.filesListed} files imported (${s.samples} minutes, ${s.sleepSessions} sleep sessions)")
+    if (s.filesUnsupported > 0) append(" · ${s.filesUnsupported} in formats WearBridge cannot read yet (not kept)")
+    if (s.filesFailed > 0) append(" · ${s.filesFailed} failed (see the protocol log)")
+    append(".")
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -1,6 +1,8 @@
 package dev.wearbridge.app.devices
 
 import dev.wearbridge.core.bluetooth.AdapterState
+import dev.wearbridge.core.model.ActivitySyncFeature
+import dev.wearbridge.core.model.ActivitySyncResult
 import dev.wearbridge.core.model.BatteryInfo
 import dev.wearbridge.core.model.Capability
 import dev.wearbridge.core.model.ConnectionError
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -41,6 +44,7 @@ import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.reflect.KClass
 
 /** Everything the UI needs to render one device. */
@@ -67,6 +71,24 @@ data class DeviceSnapshot(
 
 data class DeviceEventEnvelope(val address: String, val event: DeviceEvent)
 
+/** What the UI shows about a device's activity sync. Counts only: health values stay in the database. */
+sealed interface ActivitySyncStatus {
+    /** [filesTotal] is 0 while the file list is being read. */
+    data class Running(val filesDone: Int, val filesTotal: Int) : ActivitySyncStatus
+
+    data class Done(
+        val filesListed: Int,
+        val filesImported: Int,
+        val filesUnsupported: Int,
+        val filesFailed: Int,
+        val samples: Int,
+        val sleepSessions: Int,
+        val atEpochMs: Long,
+    ) : ActivitySyncStatus
+
+    data class Failed(val message: String, val atEpochMs: Long) : ActivitySyncStatus
+}
+
 private data class LiveState(
     val state: ConnectionState,
     val battery: BatteryInfo?,
@@ -86,7 +108,8 @@ fun ConnectionError.isRetryable(): Boolean = when (this) {
  * Owns one [WearableDevice] per paired device and keeps it connected:
  *  - a single connection loop per device (no competing connections to the same device),
  *  - exponential backoff with jitter ([ReconnectPolicy]), paused while Bluetooth is off,
- *  - persists battery, firmware, heart rate and steps, and republishes device events.
+ *  - persists battery, firmware, heart rate and steps, and republishes device events,
+ *  - runs activity history syncs ([syncActivity]) and stores what they import.
  */
 class DeviceManager(
     private val scope: CoroutineScope,
@@ -104,16 +127,26 @@ class DeviceManager(
         val jobs = mutableListOf<Job>()
         val overlay = MutableStateFlow<ConnectionState?>(null)
         val realtimeHr = MutableStateFlow<Int?>(null)
+        val activitySyncLock = Mutex()
+        val activitySyncStarted = AtomicBoolean(false)
     }
 
     private val structure = Mutex()
     private val managed = ConcurrentHashMap<String, Managed>()
+
+    /** Addresses being paired: not stored yet, so a store emission must not remove them. */
+    private val pairing = ConcurrentHashMap.newKeySet<String>()
     private val entities = MutableStateFlow<Map<String, DeviceEntity>>(emptyMap())
     private val live = MutableStateFlow<Map<String, LiveState>>(emptyMap())
 
     val devices: StateFlow<List<DeviceSnapshot>> = combine(entities, live) { e, l ->
         e.values.sortedBy { it.addedAtEpochMs }.map { entity -> snapshot(entity, l[entity.address]) }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private val _activitySync = MutableStateFlow<Map<String, ActivitySyncStatus>>(emptyMap())
+
+    /** Latest activity sync status per device address (this app session only). */
+    val activitySync: StateFlow<Map<String, ActivitySyncStatus>> = _activitySync.asStateFlow()
 
     private val _events = MutableSharedFlow<DeviceEventEnvelope>(extraBufferCapacity = 64)
     val events: SharedFlow<DeviceEventEnvelope> = _events.asSharedFlow()
@@ -137,7 +170,7 @@ class DeviceManager(
                 val reconnect = autoReconnect()
                 structure.withLock {
                     val present = list.map { it.address }.toSet()
-                    (managed.keys - present).forEach { removeLocked(it) }
+                    (managed.keys - present - pairing).forEach { removeLocked(it) }
                     for (entity in list) {
                         if (managed.containsKey(entity.address)) continue
                         val m = createLocked(entity.address, entity.modelId) ?: continue
@@ -164,23 +197,35 @@ class DeviceManager(
     suspend fun pair(address: String, model: DeviceModel, alias: String, onState: (ConnectionState) -> Unit) {
         val m = structure.withLock {
             removeLocked(address)
-            createLocked(address, model.id) ?: throw DeviceException(ConnectionError.Unsupported("No driver for ${model.displayName}"))
+            pairing += address
+            createLocked(address, model.id) ?: run {
+                pairing -= address
+                throw DeviceException(ConnectionError.Unsupported("No driver for ${model.displayName}"))
+            }
         }
-        val progress = scope.launch { m.device.connectionState.collect { onState(it) } }
         try {
-            m.device.connect()
-        } catch (e: Throwable) {
+            val progress = scope.launch { m.device.connectionState.collect { onState(it) } }
+            try {
+                m.device.connect()
+            } catch (e: Throwable) {
+                progress.cancel()
+                structure.withLock { if (managed[address] === m) removeLocked(address) }
+                throw e
+            }
             progress.cancel()
-            structure.withLock { removeLocked(address) }
-            throw e
+            val now = clock()
+            // Battery and firmware arrived while connecting, before there was a row to update.
+            store.upsert(
+                DeviceEntity(address = address, modelId = model.id, alias = alias, addedAtEpochMs = now,
+                    lastConnectedAtEpochMs = now, lastSyncAtEpochMs = now, autoConnect = true,
+                    firmwareVersion = m.device.deviceInfo.value?.firmwareVersion,
+                    lastBatteryPercent = m.device.battery.value?.levelPercent),
+            )
+            // Only the device that is still managed gets a connection loop (never a removed one).
+            structure.withLock { if (managed[address] === m) startLoop(address, m) }
+        } finally {
+            pairing -= address
         }
-        progress.cancel()
-        val now = clock()
-        store.upsert(
-            DeviceEntity(address = address, modelId = model.id, alias = alias, addedAtEpochMs = now,
-                lastConnectedAtEpochMs = now, lastSyncAtEpochMs = now, autoConnect = true),
-        )
-        structure.withLock { startLoop(address, m) }
     }
 
     /** Connect (or reconnect now) and keep connected. */
@@ -224,11 +269,80 @@ class DeviceManager(
         store.setLastSync(address, clock())
     }
 
+    /**
+     * Starts [syncActivity] in the manager's scope, so that leaving the screen does not cancel it.
+     * Returns false when the device is unknown or a sync started this way is still running; the
+     * outcome is published in [activitySync].
+     */
+    fun startActivitySync(address: String): Boolean {
+        val m = managed[address] ?: return false
+        if (!m.activitySyncStarted.compareAndSet(false, true)) return false
+        scope.launch {
+            try {
+                syncActivity(address)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Published in activitySync.
+            }
+        }.invokeOnCompletion { m.activitySyncStarted.set(false) }
+        return true
+    }
+
+    /**
+     * Fetches the activity history recorded by the wearable and stores it. Every file is stored
+     * before the wearable is told it may delete it, so a failure loses nothing; the device's last
+     * sync time is updated when the run completes. Runs for the same device are serialised.
+     *
+     * @throws DeviceException when the device is unknown, cannot sync activity, or the sync fails;
+     * a storage failure is rethrown as is.
+     */
+    suspend fun syncActivity(address: String): ActivitySyncResult {
+        val m = managed[address] ?: throw DeviceException(ConnectionError.Unsupported("Unknown device"))
+        return m.activitySyncLock.withLock {
+            setActivityStatus(address, ActivitySyncStatus.Running(0, 0))
+            try {
+                val feature = m.device.feature(ActivitySyncFeature::class)
+                    ?: throw DeviceException(ConnectionError.Unsupported("Activity history sync is not available for this device"))
+                val result = feature.syncActivity(
+                    onProgress = { setActivityStatus(address, ActivitySyncStatus.Running(it.filesDone, it.filesTotal)) },
+                    onFile = { data -> store.saveActivity(address, data, zone(), clock()) },
+                )
+                store.setLastSync(address, clock())
+                setActivityStatus(
+                    address,
+                    ActivitySyncStatus.Done(
+                        filesListed = result.filesListed,
+                        filesImported = result.filesImported,
+                        filesUnsupported = result.filesUnsupported,
+                        filesFailed = result.filesFailed,
+                        samples = result.data.samples.size,
+                        sleepSessions = result.data.sleep.size,
+                        atEpochMs = clock(),
+                    ),
+                )
+                result
+            } catch (e: CancellationException) {
+                _activitySync.update { it - address }
+                throw e
+            } catch (e: Exception) {
+                val message = (e as? DeviceException)?.error?.title ?: "Could not store the data (${e.javaClass.simpleName})"
+                setActivityStatus(address, ActivitySyncStatus.Failed(message, clock()))
+                throw e
+            }
+        }
+    }
+
     suspend fun disconnectAll() {
         managed.keys.toList().forEach { disconnect(it) }
     }
 
     // ---------------------------------------------------------------------------------------------
+
+    private fun setActivityStatus(address: String, status: ActivitySyncStatus) {
+        // A device forgotten during its sync does not come back through a late update.
+        if (managed.containsKey(address)) _activitySync.update { it + (address to status) }
+    }
 
     private fun createLocked(address: String, modelId: String): Managed? {
         val (driver, model) = registry.model(modelId) ?: return null
@@ -270,6 +384,7 @@ class DeviceManager(
         m.jobs.forEach { it.cancel() }
         runCatching { m.device.disconnect() }
         live.update { it - address }
+        _activitySync.update { it - address }
     }
 
     private suspend fun record(address: String, m: Managed, event: DeviceEvent) {

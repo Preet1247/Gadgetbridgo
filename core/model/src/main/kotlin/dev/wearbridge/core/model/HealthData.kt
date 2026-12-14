@@ -46,12 +46,39 @@ data class Workout(
     val avgHeartRateBpm: Int?,
 )
 
-/** Result of one synchronisation run. */
-data class HealthSyncBatch(
+/**
+ * Health data parsed from what a wearable recorded (one file, or a whole sync). Health data: never
+ * log values, only counts.
+ */
+data class ActivityData(
     val samples: List<ActivitySample> = emptyList(),
     val sleep: List<SleepSession> = emptyList(),
-    val heartRate: List<HeartRateSample> = emptyList(),
-    val workouts: List<Workout> = emptyList(),
-    /** Raw files that were fetched but could not be parsed (kept for later re-parsing). */
-    val unparsedFiles: Int = 0,
+) {
+    val isEmpty: Boolean get() = samples.isEmpty() && sleep.isEmpty()
+
+    operator fun plus(other: ActivityData) = ActivityData(samples + other.samples, sleep + other.sleep)
+}
+
+/** Progress of an [ActivitySyncFeature.syncActivity] run; [filesTotal] is 0 until the list is known. */
+data class ActivitySyncProgress(val filesDone: Int, val filesTotal: Int)
+
+/** Outcome of one [ActivitySyncFeature.syncActivity] run. */
+data class ActivitySyncResult(
+    /** Everything imported during this run (also delivered file by file to the caller). */
+    val data: ActivityData,
+    /** Distinct files the wearable offered. */
+    val filesListed: Int,
+    /** Files received intact and imported into [data]. */
+    val filesImported: Int,
+    /**
+     * Files received intact whose type or version WearBridge cannot read yet. They were acknowledged
+     * (the wearable may delete them), as the reference implementation does.
+     */
+    val filesUnsupported: Int,
+    /**
+     * Files that timed out or failed the checksum or a size limit (not acknowledged: they stay on the
+     * wearable), plus files received intact that could not be parsed (acknowledged, as the reference
+     * implementation does).
+     */
+    val filesFailed: Int,
 )

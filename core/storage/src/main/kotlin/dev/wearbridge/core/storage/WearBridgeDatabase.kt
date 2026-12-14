@@ -30,6 +30,9 @@ abstract class WearBridgeDatabase : RoomDatabase() {
     abstract fun health(): HealthDao
     abstract fun notificationApps(): NotificationAppDao
 
+    /** Runs [block] in one transaction, for writes that must be all or nothing. */
+    suspend fun <R> inTransaction(block: suspend () -> R): R = withTransaction(block)
+
     /** Removes a device and all data recorded from it. */
     suspend fun forgetDevice(address: String) = withTransaction {
         health().deleteHeartRate(address)

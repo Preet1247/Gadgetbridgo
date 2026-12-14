@@ -3,6 +3,7 @@ package dev.wearbridge.app.ui.devices
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.wearbridge.app.AppContainer
+import dev.wearbridge.app.devices.ActivitySyncStatus
 import dev.wearbridge.app.devices.AuthKeys
 import dev.wearbridge.app.devices.DeviceSnapshot
 import dev.wearbridge.core.model.Alarm
@@ -35,6 +36,11 @@ class DeviceDetailViewModel(private val c: AppContainer, val address: String) : 
     val device: StateFlow<DeviceSnapshot?> = c.deviceManager.devices
         .map { list -> list.firstOrNull { it.address == address } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), c.deviceManager.devices.value.firstOrNull { it.address == address })
+
+    /** Status of this device's activity sync, which runs in the app scope (it survives this screen). */
+    val activitySync: StateFlow<ActivitySyncStatus?> = c.deviceManager.activitySync
+        .map { it[address] }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), c.deviceManager.activitySync.value[address])
 
     private val _alarms = MutableStateFlow(AlarmsUi())
     val alarms: StateFlow<AlarmsUi> = _alarms.asStateFlow()
@@ -103,6 +109,10 @@ class DeviceDetailViewModel(private val c: AppContainer, val address: String) : 
     }
 
     fun syncTime() = act("Time synchronised") { c.deviceManager.syncNow(address) }
+
+    fun syncActivity() {
+        if (!c.deviceManager.startActivitySync(address)) _messages.tryEmit("An activity sync is already running")
+    }
 
     fun connect() = c.deviceManager.connect(address)
 

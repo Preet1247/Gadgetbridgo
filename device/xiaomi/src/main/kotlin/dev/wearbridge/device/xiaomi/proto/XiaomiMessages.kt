@@ -317,5 +317,56 @@ object XiaomiMessages {
             val s = cmd.section(XiaomiCommand.HEALTH)?.message(REALTIME_STATS) ?: return null
             return RealtimeStats(steps = s.int(1), calories = s.int(2), heartRate = s.int(4))
         }
+
+        // ---- Activity file fetch (CONFIRMED-SOURCE) -------------------------------------------
+        // Subtypes: GB service/devices/xiaomi/services/XiaomiHealthService.java:72-75.
+        // Health.* field numbers: GB app/src/main/proto/xiaomi.proto:440, 442, 443 and 484-486.
+
+        /** Both directions: the phone asks for today's file ids, the watch answers with them. */
+        const val CMD_ACTIVITY_FETCH_TODAY = 1
+
+        /** Both directions: the phone asks for older file ids, the watch answers with them. */
+        const val CMD_ACTIVITY_FETCH_PAST = 2
+
+        /** Phone -> watch: send one file (it arrives on the activity channel). */
+        const val CMD_ACTIVITY_FETCH_REQUEST = 3
+
+        /** Phone -> watch: file received; the watch may delete it. */
+        const val CMD_ACTIVITY_FETCH_ACK = 5
+
+        /** `bytes activityRequestFileIds = 2`: concatenated 7-byte file ids. */
+        const val ACTIVITY_REQUEST_FILE_IDS = 2
+
+        /** `bytes activitySyncAckFileIds = 3`: one 7-byte file id. */
+        const val ACTIVITY_SYNC_ACK_FILE_IDS = 3
+
+        /** `ActivitySyncRequestToday activitySyncRequestToday = 5` with `uint32 unknown1 = 1`. */
+        const val ACTIVITY_SYNC_REQUEST_TODAY = 5
+
+        /**
+         * (8,1) with `activitySyncRequestToday{unknown1 = 0}` ("official app sends 0, but sometimes 1?").
+         * GB: XiaomiHealthService.java:788-800.
+         */
+        fun activityFetchToday() = XiaomiCommand.of(CommandType.HEALTH, CMD_ACTIVITY_FETCH_TODAY, XiaomiCommand.HEALTH) {
+            message(ACTIVITY_SYNC_REQUEST_TODAY) { int(1, 0) }
+        }
+
+        /** (8,2) without payload. GB: XiaomiHealthService.java:802-810. */
+        fun activityFetchPast() = XiaomiCommand(CommandType.HEALTH, CMD_ACTIVITY_FETCH_PAST)
+
+        /** (8,3) with one file id. GB: XiaomiHealthService.java:812-823. */
+        fun activityFetchRequest(fileId: ByteArray) =
+            XiaomiCommand.of(CommandType.HEALTH, CMD_ACTIVITY_FETCH_REQUEST, XiaomiCommand.HEALTH) { bytes(ACTIVITY_REQUEST_FILE_IDS, fileId) }
+
+        /** (8,5) with one file id. GB: XiaomiHealthService.java:825-836. */
+        fun activityFetchAck(fileId: ByteArray) =
+            XiaomiCommand.of(CommandType.HEALTH, CMD_ACTIVITY_FETCH_ACK, XiaomiCommand.HEALTH) { bytes(ACTIVITY_SYNC_ACK_FILE_IDS, fileId) }
+
+        /**
+         * File ids in a (8,1) or (8,2) reply; empty when the field is absent (GB reads the protobuf
+         * default, an empty ByteString: XiaomiHealthService.java:134-137).
+         */
+        fun parseActivityFileIds(cmd: XiaomiCommand): ByteArray =
+            cmd.section(XiaomiCommand.HEALTH)?.bytes(ACTIVITY_REQUEST_FILE_IDS) ?: ByteArray(0)
     }
 }

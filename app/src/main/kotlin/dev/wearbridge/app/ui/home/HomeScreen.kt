@@ -201,7 +201,7 @@ private fun DeviceCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "Last connected ${Format.relative(d.lastConnectedAtEpochMs).lowercase()} · time synced ${Format.relative(d.lastSyncAtEpochMs).lowercase()}",
+                "Last connected ${Format.relative(d.lastConnectedAtEpochMs).lowercase()} · last sync ${Format.relative(d.lastSyncAtEpochMs).lowercase()}",
                 style = MaterialTheme.typography.bodySmall,
             )
             val state = d.state

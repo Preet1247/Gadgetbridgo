@@ -1,6 +1,7 @@
 package dev.wearbridge.device.xiaomi
 
 import dev.wearbridge.core.model.Capability
+import dev.wearbridge.core.model.Capability.ACTIVITY_SYNC
 import dev.wearbridge.core.model.Capability.ALARMS
 import dev.wearbridge.core.model.Capability.BATTERY
 import dev.wearbridge.core.model.Capability.CALL_NOTIFICATIONS
@@ -11,6 +12,7 @@ import dev.wearbridge.core.model.Capability.HEART_RATE_REALTIME
 import dev.wearbridge.core.model.Capability.MUSIC_CONTROL
 import dev.wearbridge.core.model.Capability.NOTIFICATIONS
 import dev.wearbridge.core.model.Capability.NOTIFICATION_DISMISS
+import dev.wearbridge.core.model.Capability.SLEEP
 import dev.wearbridge.core.model.Capability.STEPS
 import dev.wearbridge.core.model.Capability.TIME_SYNC
 import dev.wearbridge.core.model.DeviceFamily
@@ -26,10 +28,14 @@ import dev.wearbridge.core.model.Transport
  * what Gadgetbridge supports.
  */
 object XiaomiModels {
-    /** Features implemented by WearBridge's Xiaomi SPP driver. */
+    /**
+     * Features implemented by WearBridge's Xiaomi SPP driver. ACTIVITY_SYNC imports per-minute steps
+     * and heart rate (daily details files) and SLEEP the sleep stages files; both are tested against
+     * the simulator only.
+     */
     private val SPP_CAPABILITIES: Set<Capability> = setOf(
         DEVICE_INFO, BATTERY, TIME_SYNC, NOTIFICATIONS, NOTIFICATION_DISMISS, CALL_NOTIFICATIONS,
-        ALARMS, HEART_RATE_REALTIME, STEPS, MUSIC_CONTROL, FIND_DEVICE, FIND_PHONE,
+        ALARMS, HEART_RATE_REALTIME, STEPS, MUSIC_CONTROL, FIND_DEVICE, FIND_PHONE, ACTIVITY_SYNC, SLEEP,
     )
 
     private const val BLE_NOTE = "BLE transport not implemented yet in WearBridge (Gadgetbridge: XiaomiBleSupport)."

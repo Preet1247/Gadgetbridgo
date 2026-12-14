@@ -18,6 +18,7 @@ import dev.wearbridge.device.xiaomi.proto.XiaomiCommand
 import dev.wearbridge.device.xiaomi.spp.SppV1
 import dev.wearbridge.device.xiaomi.spp.SppV2
 import dev.wearbridge.device.xiaomi.spp.StreamDeframer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -195,8 +196,14 @@ class XiaomiSppChannel(
                 emitCommand(plain)
             }
             SppV1.CHANNEL_FITNESS -> {
-                rx("activity chunk", p.payload, Sensitivity.PERSONAL)
-                _inbound.emit(XiaomiInbound.Activity(p.payload))
+                // GB decrypts every channel the same way when the packet says ENCRYPTED and the
+                // session is authenticated (XiaomiSppPacketV1.java:152-173, XiaomiSppProtocolV1.java:104).
+                val plain = if (p.dataType == SppV1.DATA_TYPE_ENCRYPTED && encryptionActive) {
+                    decryptCcmV1(p.payload) ?: return
+                } else {
+                    p.payload
+                }
+                emitActivity(plain)
             }
             else -> internal("Ignoring v1 packet on channel ${p.channel}")
         }
@@ -213,7 +220,15 @@ class XiaomiSppChannel(
             SppV2.TYPE_DATA -> {
                 val data = SppV2.DataPayload.decode(p.payload)
                 // Gadgetbridge acknowledges every data packet with its sequence number.
-                writeMutex.withLock { writeLocked("ack ${p.sequence}", SppV2.encode(SppV2.Packet(SppV2.TYPE_ACK, p.sequence, ByteArray(0))), Sensitivity.PUBLIC) }
+                try {
+                    writeMutex.withLock { writeLocked("ack ${p.sequence}", SppV2.encode(SppV2.Packet(SppV2.TYPE_ACK, p.sequence, ByteArray(0))), Sensitivity.PUBLIC) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The link can drop while packets are still being read; a failed ACK must not kill
+                    // the reader (an uncaught exception there would crash the app).
+                    internal("Could not acknowledge v2 packet ${p.sequence}: ${e.javaClass.simpleName}", error = true)
+                }
                 if (data == null) return
                 val plain = if (data.opCode == SppV2.OPCODE_ENCRYPTED) {
                     val k = keys ?: run { internal("Encrypted v2 packet before key exchange; dropped", error = true); return }
@@ -223,10 +238,7 @@ class XiaomiSppChannel(
                 }
                 when (data.channel) {
                     SppV2.CHANNEL_PROTOBUF -> emitCommand(plain)
-                    SppV2.CHANNEL_ACTIVITY -> {
-                        rx("activity chunk", plain, Sensitivity.PERSONAL)
-                        _inbound.emit(XiaomiInbound.Activity(plain))
-                    }
+                    SppV2.CHANNEL_ACTIVITY -> emitActivity(plain)
                     else -> internal("Ignoring v2 data on channel ${data.channel}")
                 }
             }
@@ -242,6 +254,12 @@ class XiaomiSppChannel(
             internal("Failed to decrypt v1 packet (${e.javaClass.simpleName})", error = true)
             null
         }
+    }
+
+    /** Activity file parts are health data: logged by size only, never with their bytes. */
+    private suspend fun emitActivity(plain: ByteArray) {
+        log.log(ProtocolEvent(clock(), link.address, Direction.RX, "spp v$version", "activity part", plain.size, Sensitivity.PERSONAL))
+        _inbound.emit(XiaomiInbound.Activity(plain))
     }
 
     private suspend fun emitCommand(plain: ByteArray) {

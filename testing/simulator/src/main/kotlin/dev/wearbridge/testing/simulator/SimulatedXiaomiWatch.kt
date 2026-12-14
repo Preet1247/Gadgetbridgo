@@ -1,5 +1,7 @@
 package dev.wearbridge.testing.simulator
 
+import dev.wearbridge.core.protocol.bytes.ByteWriter
+import dev.wearbridge.core.protocol.bytes.toHex
 import dev.wearbridge.core.protocol.proto.ProtoMessage
 import dev.wearbridge.core.protocol.proto.ProtoWriter
 import dev.wearbridge.core.protocol.transport.BluetoothUuids
@@ -65,6 +67,26 @@ class SimulatedXiaomiWatch(
         private set
     /** Commands (type, subtype) received after authentication, in order. */
     val receivedCommands = mutableListOf<Pair<Int, Int>>()
+
+    /** Activity files stored on the watch, served by the (8,1)/(8,2)/(8,3) fetch flow. */
+    val activityFiles = mutableListOf<SimulatedActivityFile>()
+
+    /** Raw bytes appended to the (8,1) id list (e.g. an all-zero "invalid" id). */
+    var extraTodayIds: ByteArray = ByteArray(0)
+
+    /** File bytes per activity part (after the 4-byte part header). */
+    var activityPartSize: Int = 64
+
+    /** SPP v1 only: send activity parts encrypted (data type 1) instead of plain. */
+    var encryptActivityV1: Boolean = true
+
+    /** Hex ids the phone requested with (8,3), and acknowledged with (8,5), in order. */
+    val requestedActivityIds = mutableListOf<String>()
+    val ackedActivityIds = mutableListOf<String>()
+
+    /** `activitySyncRequestToday` of the last (8,1) request. */
+    var lastActivityTodayRequest: ProtoMessage? = null
+        private set
 
     /** If set, the watch ignores everything (simulates an unresponsive device). */
     @Volatile
@@ -258,9 +280,65 @@ class SimulatedXiaomiWatch(
             }
             CommandType.SCHEDULE to 4 -> cmd.section(XiaomiCommand.SCHEDULE)?.message(5)?.ints(1)?.forEach { alarms.remove(it.toInt()) }
             CommandType.MUSIC to 1 -> lastMusicInfo = cmd.section(XiaomiCommand.MUSIC)?.message(1)
+            CommandType.HEALTH to 1 -> {
+                lastActivityTodayRequest = cmd.section(XiaomiCommand.HEALTH)?.message(5)
+                sendCommandLocked(activityIdList(1, activityFiles.filter { it.inToday }, extraTodayIds))
+            }
+            CommandType.HEALTH to 2 -> sendCommandLocked(activityIdList(2, activityFiles.filter { it.inPast }, ByteArray(0)))
+            CommandType.HEALTH to 3 -> {
+                val id = cmd.section(XiaomiCommand.HEALTH)?.bytes(2) ?: return
+                requestedActivityIds += id.toHex()
+                // Unknown real behaviour for an unknown id: stay silent (the phone times out).
+                activityFiles.firstOrNull { it.id.contentEquals(id) }?.let { sendActivityFile(it) }
+            }
+            CommandType.HEALTH to 5 -> {
+                val id = cmd.section(XiaomiCommand.HEALTH)?.bytes(3) ?: return
+                ackedActivityIds += id.toHex()
+                // INFERRED: an acknowledged file may be deleted by the watch.
+                activityFiles.removeAll { it.id.contentEquals(id) }
+            }
             CommandType.HEALTH to 45 -> realtimeActive = true
             CommandType.HEALTH to 46 -> realtimeActive = false
         }
+    }
+
+    private fun activityIdList(subtype: Int, files: List<SimulatedActivityFile>, extra: ByteArray) =
+        XiaomiCommand.of(CommandType.HEALTH, subtype, XiaomiCommand.HEALTH) {
+            bytes(2, ByteWriter().apply { files.forEach { bytes(it.id) }; bytes(extra) }.toByteArray())
+        }
+
+    /** Sends a file in parts `total u16 | number u16 | bytes` on the activity channel. */
+    private suspend fun sendActivityFile(file: SimulatedActivityFile) {
+        val content = if (file.fault == ActivityFault.CORRUPT_CRC) {
+            file.content.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0x5A).toByte() }
+        } else {
+            file.content
+        }
+        val parts = content.toList().chunked(activityPartSize) { it.toByteArray() }
+        for ((i, part) in parts.withIndex()) {
+            if (i == parts.size / 2 && parts.size > 1) {
+                when (file.fault) {
+                    ActivityFault.STALL_MID_FILE -> return
+                    ActivityFault.DROP_LINK_MID_FILE -> return dropConnection()
+                    else -> Unit
+                }
+            }
+            sendActivityPart(ByteWriter().u16le(parts.size).u16le(i + 1).bytes(part).toByteArray())
+        }
+    }
+
+    private suspend fun sendActivityPart(payload: ByteArray) {
+        val k = keys!!
+        val frame = if (phaseV2) {
+            val data = SppV2.DataPayload(SppV2.CHANNEL_ACTIVITY, SppV2.OPCODE_ENCRYPTED, XiaomiCrypto.aesCtrKeyAsIv(k.decryptionKey, payload))
+            SppV2.encode(SppV2.Packet(SppV2.TYPE_DATA, v2Seq++ and 0xFF, data.encode()))
+        } else if (encryptActivityV1) {
+            val ct = AesCcm(k.decryptionKey, 4).encrypt(XiaomiCrypto.ccmNonce(k.decryptionNonce, 0), payload)
+            SppV1.encode(SppV1.Packet(SppV1.CHANNEL_FITNESS, opCode = SppV1.OPCODE_SEND, frameSerial = 0, dataType = SppV1.DATA_TYPE_ENCRYPTED, payload = ct))
+        } else {
+            SppV1.encode(SppV1.Packet(SppV1.CHANNEL_FITNESS, opCode = SppV1.OPCODE_SEND, frameSerial = 0, dataType = SppV1.DATA_TYPE_PLAIN, payload = payload))
+        }
+        emit(frame)
     }
 
     private fun batteryReply() = XiaomiCommand.of(CommandType.SYSTEM, 1, XiaomiCommand.SYSTEM) {

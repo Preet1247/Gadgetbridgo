@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,6 +29,7 @@ import androidx.lifecycle.viewModelScope
 import dev.wearbridge.app.AppContainer
 import dev.wearbridge.app.ui.Format
 import dev.wearbridge.app.ui.appViewModel
+import dev.wearbridge.core.model.SleepStage
 import dev.wearbridge.core.ui.EmptyState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,7 +38,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 enum class HrRange(val label: String, val seconds: Long) { HOURS_6("6 h", 6 * 3600L), DAY("24 h", 86_400L), WEEK("7 days", 7 * 86_400L) }
 
@@ -45,6 +52,8 @@ data class HealthUi(
     val toSec: Long = 0,
     val heartRate: List<Pair<Long, Int>> = emptyList(),
     val steps: List<Pair<LocalDate, Int>> = emptyList(),
+    /** Sleep periods of the last 7 days, newest first. */
+    val sleep: List<SleepNight> = emptyList(),
 )
 
 class HealthViewModel(c: AppContainer) : ViewModel() {
@@ -63,8 +72,11 @@ class HealthViewModel(c: AppContainer) : ViewModel() {
         (0L..6L).map { i -> firstDay.plusDays(i).let { d -> d to (byDay[d.toEpochDay()] ?: 0) } }
     }
 
-    val ui: StateFlow<HealthUi> = combine(heartRate, steps) { (r, from, hr), st ->
-        HealthUi(r, from, System.currentTimeMillis() / 1000, hr, st)
+    private val sleep = c.database.health().observeSleepSince(System.currentTimeMillis() / 1000 - 7 * 86_400L)
+        .map { groupSleepNights(it) }
+
+    val ui: StateFlow<HealthUi> = combine(heartRate, steps, sleep) { (r, from, hr), st, sl ->
+        HealthUi(r, from, System.currentTimeMillis() / 1000, hr, st, sl)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HealthUi())
 
     fun setRange(r: HrRange) {
@@ -89,7 +101,7 @@ fun HealthScreen(padding: PaddingValues) {
         item {
             ChartCard(
                 "Heart rate",
-                subtitle = if (ui.heartRate.isEmpty()) "No readings in this period. Turn on live heart rate on a device to record readings."
+                subtitle = if (ui.heartRate.isEmpty()) "No readings in this period. Turn on live heart rate or sync activity on a device to record readings."
                 else "${ui.heartRate.size} readings · ${ui.heartRate.minOf { it.second }}–${ui.heartRate.maxOf { it.second }} bpm",
             ) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -106,15 +118,52 @@ fun HealthScreen(padding: PaddingValues) {
             }
         }
         item {
+            if (ui.sleep.isEmpty()) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                    EmptyState(
+                        icon = Icons.Outlined.Bedtime,
+                        title = "Sleep",
+                        message = "No sleep recorded in the last 7 days. Use \"Sync activity\" on a device that supports it " +
+                            "to import sleep from the wearable.",
+                    )
+                }
+            } else {
+                val last = ui.sleep.first()
+                ChartCard("Sleep, last 7 days", subtitle = "Latest: ${Format.duration(last.asleepSec)} ${last.durationLabel}") {
+                    ui.sleep.forEach { SleepRow(it) }
+                }
+            }
+        }
+        item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 EmptyState(
-                    icon = Icons.Outlined.Bedtime,
-                    title = "Sleep and workout history",
-                    message = "Importing recorded activity, sleep and workouts from the wearable is not implemented yet. " +
+                    icon = Icons.Outlined.FitnessCenter,
+                    title = "Workout history",
+                    message = "Importing workouts from the wearable is not implemented yet. " +
                         "WearBridge shows only data it really received; see Known limitations.",
                 )
             }
         }
+    }
+}
+
+/** Without stages the wearable reported only the time in bed. */
+private val SleepNight.durationLabel: String get() = if (hasStages) "asleep" else "in bed"
+
+@Composable
+private fun SleepRow(night: SleepNight) {
+    val zone = ZoneId.systemDefault()
+    val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.ofEpochSecond(night.endEpochSec).atZone(zone))
+    val stages = if (night.hasStages) {
+        listOf(SleepStage.DEEP to "Deep", SleepStage.LIGHT to "Light", SleepStage.REM to "REM", SleepStage.AWAKE to "Awake")
+            .mapNotNull { (stage, label) -> night.secondsByStage[stage]?.let { "$label ${Format.duration(it)}" } }
+            .joinToString(" · ")
+    } else {
+        "No stages recorded"
+    }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Text("$date · ${Format.duration(night.asleepSec)} ${night.durationLabel}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(stages, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

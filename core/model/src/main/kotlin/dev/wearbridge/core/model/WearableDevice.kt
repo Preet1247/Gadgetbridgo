@@ -84,9 +84,24 @@ interface AlarmFeature : DeviceFeature {
     suspend fun deleteAlarm(alarmId: Int)
 }
 
-interface HealthSyncFeature : DeviceFeature {
-    /** Fetch data recorded since [sinceEpochSec] (best effort; devices may return more or less). */
-    suspend fun fetchHealthData(sinceEpochSec: Long, progress: (Float) -> Unit = {}): HealthSyncBatch
+/**
+ * Downloads the activity history the wearable recorded (per-minute steps and heart rate, sleep).
+ * The wearable decides what it offers; drivers never touch storage.
+ */
+interface ActivitySyncFeature : DeviceFeature {
+    /**
+     * Fetches every activity record the wearable offers. One sync runs at a time per device (a second
+     * call waits for the first). Cancellable. Throws [DeviceException] when the device is not ready,
+     * stops answering or the link drops; files already handed to [onFile] stay imported.
+     *
+     * [onFile] receives each file's data as soon as it is parsed and *before* the wearable is told it
+     * may delete the file: persist there. If [onFile] throws, that file is not acknowledged and the
+     * sync fails with the same exception.
+     */
+    suspend fun syncActivity(
+        onProgress: (ActivitySyncProgress) -> Unit = {},
+        onFile: suspend (ActivityData) -> Unit = {},
+    ): ActivitySyncResult
 }
 
 interface RealtimeHeartRateFeature : DeviceFeature {

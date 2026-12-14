@@ -83,6 +83,39 @@ abstract class HealthDao {
     @Query("SELECT * FROM sleep_spans WHERE endEpochSec >= :fromEpochSec ORDER BY startEpochSec")
     abstract fun observeSleepSince(fromEpochSec: Long): Flow<List<SleepSpanEntity>>
 
+    /** Sum of the per-minute steps of one device in [fromEpochSec, toEpochSec); 0 when there are none. */
+    @Query(
+        "SELECT COALESCE(SUM(steps), 0) FROM activity_samples " +
+            "WHERE address = :address AND timestampEpochSec >= :fromEpochSec AND timestampEpochSec < :toEpochSec",
+    )
+    abstract suspend fun activityStepsBetween(address: String, fromEpochSec: Long, toEpochSec: Long): Int
+
+    /** Latest end of the sleep spans of one device that start in [fromEpochSec, toEpochSec). */
+    @Query(
+        "SELECT MAX(endEpochSec) FROM sleep_spans " +
+            "WHERE address = :address AND startEpochSec >= :fromEpochSec AND startEpochSec < :toEpochSec",
+    )
+    abstract suspend fun latestSleepEndBetween(address: String, fromEpochSec: Long, toEpochSec: Long): Long?
+
+    @Query("DELETE FROM sleep_spans WHERE address = :address AND startEpochSec >= :fromEpochSec AND startEpochSec < :toEpochSec")
+    abstract suspend fun deleteSleepBetween(address: String, fromEpochSec: Long, toEpochSec: Long): Int
+
+    /**
+     * Stores one sleep session ([fromEpochSec] to [toEpochSec]) as [spans], replacing the spans stored
+     * for that period. A wearable can report the same night several times while it is still going on;
+     * when what is stored already runs past [toEpochSec], it is the more complete report and is kept
+     * (same rule as GB: service/devices/xiaomi/activity/impl/SleepStagesParser.java:134-144, which keys
+     * a night by its bedtime). Returns false when nothing was written.
+     */
+    @Transaction
+    open suspend fun replaceSleepSession(address: String, fromEpochSec: Long, toEpochSec: Long, spans: List<SleepSpanEntity>): Boolean {
+        val storedEnd = latestSleepEndBetween(address, fromEpochSec, toEpochSec)
+        if (storedEnd != null && storedEnd > toEpochSec) return false
+        deleteSleepBetween(address, fromEpochSec, toEpochSec)
+        insertSleep(spans)
+        return true
+    }
+
     @Query("SELECT COUNT(*) FROM heart_rate")
     abstract suspend fun heartRateCount(): Int
 
