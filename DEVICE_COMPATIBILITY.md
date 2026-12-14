@@ -150,11 +150,14 @@ messages. It is tested against independent vectors (OpenSSL and Python), not aga
 Since the same day it also has message codecs for the first services (services list, connection,
 battery, time, find device, notifications and calls, alarms), checked against bytes assembled from
 GB's code. Without GATT setup and a driver these change nothing in the matrix below.
-Nothing in the app uses it yet, so every cell of the row stays ❌.
+The app registers a detection-only Zepp OS driver: the scanner recognises the 21 GB models by
+Bluetooth name (exact name, optionally followed by a space or hyphen and four characters) and shows
+them as "Detected only"; pairing is refused. Every feature cell of the row stays ❌.
+*Superseded text (until 2026-12-14): "Nothing in the app uses it yet, so every cell of the row stays ❌."*
 
 | Family | GB support (coordinator) | GB transport | Level | Pair | Battery | Info | Time | Notif. | Calls | Alarms | HR RT | Steps | Sleep | Activity | Music | Find dev. | Find ph. | Weather |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Amazfit / Zepp OS (Mi Band 7, Amazfit Balance, GTR/GTS 3+, …) | yes, 21 entries; `huami/zeppos/ZeppOsCoordinator` subclasses, e.g. `MiBand7Coordinator`, `AmazfitBalanceCoordinator` | BLE | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Amazfit / Zepp OS (Mi Band 7, Amazfit Balance, GTR/GTS 3+, …) | yes, 21 entries; `huami/zeppos/ZeppOsCoordinator` subclasses, e.g. `MiBand7Coordinator`, `AmazfitBalanceCoordinator` | BLE | detection only (recognised, cannot pair) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Huami legacy (Mi Band 2–6, Bip, GTR/GTS gen 1–2, …) | yes, 34 entries; `huami/HuamiCoordinator` subclasses, e.g. `MiBand6Coordinator` | BLE | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Huawei / Honor | yes, 33 entries; `huawei/HuaweiLECoordinator` or `huawei/HuaweiBRCoordinator` subclasses, e.g. `HuaweiBand6Coordinator`, `HuaweiWatchGT2Coordinator` | BLE (16) or Classic (17) | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Garmin | yes, 55 entries; `garmin/GarminCoordinator` subclasses | BLE | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |

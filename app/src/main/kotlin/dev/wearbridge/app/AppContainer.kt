@@ -1,9 +1,5 @@
 package dev.wearbridge.app
 
-import kotlinx.coroutines.CoroutineExceptionHandler
-import dev.wearbridge.core.model.ProtocolEvent
-import dev.wearbridge.core.model.Direction
-import dev.wearbridge.core.model.Sensitivity
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
@@ -26,6 +22,9 @@ import dev.wearbridge.core.bluetooth.AndroidLinkFactory
 import dev.wearbridge.core.bluetooth.BluetoothAvailability
 import dev.wearbridge.core.bluetooth.BluetoothScanner
 import dev.wearbridge.core.bluetooth.BondManager
+import dev.wearbridge.core.model.Direction
+import dev.wearbridge.core.model.ProtocolEvent
+import dev.wearbridge.core.model.Sensitivity
 import dev.wearbridge.core.protocol.driver.DeviceRegistry
 import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.log.ProtocolLogBuffer
@@ -35,16 +34,18 @@ import dev.wearbridge.core.storage.SettingsStore
 import dev.wearbridge.core.storage.WearBridgeDatabase
 import dev.wearbridge.device.xiaomi.PhoneIdentity
 import dev.wearbridge.device.xiaomi.XiaomiDriver
+import dev.wearbridge.device.zeppos.ZeppOsDriver
+import java.util.Locale
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 
 /**
  * Manual dependency injection: one object graph for the process. Small enough that a DI framework
@@ -92,6 +93,8 @@ class AppContainer(private val app: Application) {
     val registry = DeviceRegistry(
         listOf(
             XiaomiDriver(phoneIdentity, use24HourClock, Dispatchers.Default),
+            // Detection only: names Zepp OS watches in the scanner, cannot connect (no driver yet).
+            ZeppOsDriver(),
             DemoDriver(phoneIdentity, use24HourClock, Dispatchers.Default),
         ),
     )

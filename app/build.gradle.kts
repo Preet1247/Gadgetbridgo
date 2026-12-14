@@ -71,6 +71,7 @@ dependencies {
     implementation(project(":core:storage"))
     implementation(project(":core:ui"))
     implementation(project(":device:xiaomi"))
+    implementation(project(":device:zeppos"))
     // The in-app demo watch runs the real Xiaomi protocol stack against the simulator.
     implementation(project(":testing:simulator"))
 

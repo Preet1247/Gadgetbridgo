@@ -27,8 +27,9 @@ core/ui/                (Android) Material 3 theme and shared Compose components
 device/xiaomi/          (JVM) Xiaomi protocol driver: SPP v1/v2 framing, auth, AES-CCM/CTR,
                          protobuf messages, XiaomiDevice state machine, model catalogue
 device/zeppos/          (JVM) Zepp OS (Huami 2021) protocol core: chunked transport with its
-                         encryption, B-163 key exchange, authentication messages. No driver
-                         yet, and the app does not depend on it.
+                         encryption, B-163 key exchange, authentication messages; codecs for
+                         the first services; the model table. The app registers its
+                         detection-only driver (names watches in the scanner, cannot connect).
 testing/simulator/      (JVM) simulated Xiaomi watch and simulated links for tests and the demo
 ```
 

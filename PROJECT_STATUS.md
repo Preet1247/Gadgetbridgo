@@ -75,8 +75,8 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 122 / 122 passed |
-| App unit tests (JVM harness) | 33 / 33 passed |
+| JVM (`jvmTests`) | 126 / 126 passed |
+| App unit tests (JVM harness) | 37 / 37 passed |
 | Android type-check | 0 errors |
 | Robolectric storage | not run (needs AGP) |
 | Hardware | none |
@@ -109,3 +109,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Accessibility pass by code review: switch rows, alarm controls, day chips. |
 | 2026-12-14 | Zepp OS connection sequence and first services (battery, time, find device, notifications, calls, alarms) read from GB and specified in BLUETOOTH_PROTOCOLS B1.2, ready for the driver. |
 | 2026-12-14 | Codecs for those Zepp OS services (`device/zeppos/services`), 12 tests; Zepp OS module now 32 tests. |
+| 2026-12-14 | Zepp OS watches (21 models from GB) are recognised in the scanner and shown as "Detected only"; pairing them is refused. |

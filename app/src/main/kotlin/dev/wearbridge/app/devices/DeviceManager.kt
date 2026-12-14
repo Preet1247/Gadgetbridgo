@@ -12,6 +12,7 @@ import dev.wearbridge.core.model.DeviceException
 import dev.wearbridge.core.model.DeviceFeature
 import dev.wearbridge.core.model.DeviceInfo
 import dev.wearbridge.core.model.DeviceModel
+import dev.wearbridge.core.model.SupportLevel
 import dev.wearbridge.core.model.TimeSyncFeature
 import dev.wearbridge.core.model.WearableDevice
 import dev.wearbridge.core.protocol.driver.DeviceRegistry
@@ -239,10 +240,20 @@ class DeviceManager(
      * stores the device after it connected and authenticated successfully.
      */
     suspend fun pair(address: String, model: DeviceModel, alias: String, onState: (ConnectionState) -> Unit) {
+        // Checked before anything is removed, so a recognised-only model never replaces a saved device.
+        if (model.supportLevel == SupportLevel.DETECTION_ONLY) {
+            throw DeviceException(ConnectionError.Unsupported("${model.displayName} is recognised, but WearBridge cannot connect to it yet"))
+        }
         val m = structure.withLock {
             removeLocked(address)
             pairing += address
-            createLocked(address, model.id) ?: run {
+            val created = try {
+                createLocked(address, model.id)
+            } catch (e: Throwable) {
+                pairing -= address
+                throw e
+            }
+            created ?: run {
                 pairing -= address
                 throw DeviceException(ConnectionError.Unsupported("No driver for ${model.displayName}"))
             }

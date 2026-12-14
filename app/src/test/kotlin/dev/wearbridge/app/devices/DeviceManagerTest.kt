@@ -9,11 +9,14 @@ import dev.wearbridge.core.model.DeviceException
 import dev.wearbridge.core.model.NotificationFeature
 import dev.wearbridge.core.model.ProtocolEvent
 import dev.wearbridge.core.model.SecretProvider
+import dev.wearbridge.core.model.SupportLevel
 import dev.wearbridge.core.protocol.driver.DeviceRegistry
 import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.engine.ReconnectPolicy
 import dev.wearbridge.core.storage.DeviceEntity
 import dev.wearbridge.device.xiaomi.PhoneIdentity
+import dev.wearbridge.device.zeppos.ZeppOsDriver
+import dev.wearbridge.device.zeppos.ZeppOsModels
 import dev.wearbridge.testing.simulator.SimulatedActivityFiles
 import dev.wearbridge.testing.simulator.SimulatedLinkFactory
 import dev.wearbridge.testing.simulator.SimulatedXiaomiWatch
@@ -94,7 +97,7 @@ class DeviceManagerTest {
             clock = { 1_750_000_000_000L + testScheduler.currentTime },
             zone = { ZoneId.of("UTC") },
         )
-        val registry = DeviceRegistry(listOf(DemoDriver({ PhoneIdentity(35, "Pixel Test", "DE") }, { true }, dispatcher)))
+        val registry = DeviceRegistry(listOf(ZeppOsDriver(), DemoDriver({ PhoneIdentity(35, "Pixel Test", "DE") }, { true }, dispatcher)))
         val manager = DeviceManager(
             scope = backgroundScope,
             registry = registry,
@@ -131,6 +134,34 @@ class DeviceManagerTest {
         assertFalse(snap.isSimulated)
         assertTrue(f.manager.keepAlive.value, "a real device keeps the foreground service alive")
         assertEquals(1, f.manager.readyFeatures(NotificationFeature::class).size)
+    }
+
+    @Test
+    fun `a recognised-only model is refused and leaves the saved device alone`() = runTest {
+        val f = fixture()
+        f.pair()
+        runCurrent()
+        val e = assertFailsWith<DeviceException> { f.manager.pair(address, ZeppOsModels.ALL.first(), "Watch") { } }
+        assertIs<ConnectionError.Unsupported>(e.error)
+        runCurrent()
+        assertEquals("My band", f.store.devices.value.single().alias)
+        assertEquals(ConnectionState.Ready, f.manager.devices.value.single().state)
+    }
+
+    @Test
+    fun `a driver that cannot create the device fails pairing and stores nothing`() = runTest {
+        val f = fixture()
+        // Not marked detection-only, so it gets past the first check and the driver itself refuses.
+        val model = ZeppOsModels.ALL.first().copy(supportLevel = SupportLevel.INFERRED)
+        val e = assertFailsWith<DeviceException> { f.manager.pair(address, model, "Watch") { } }
+        assertIs<ConnectionError.Unsupported>(e.error)
+        runCurrent()
+        assertTrue(f.store.devices.value.isEmpty())
+        assertTrue(f.manager.devices.value.isEmpty())
+        // The address is free again: a supported model pairs normally.
+        f.pair()
+        runCurrent()
+        assertEquals(ConnectionState.Ready, f.manager.devices.value.single().state)
     }
 
     @Test
