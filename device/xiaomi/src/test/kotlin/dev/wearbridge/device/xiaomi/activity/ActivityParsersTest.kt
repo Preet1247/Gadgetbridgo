@@ -110,13 +110,13 @@ class ActivityParsersTest {
     private val bed = 1_700_000_000L
     private val wake = bed + 25_200
 
-    private fun sleepFile(version: Int = 2, bedTime: Long = bed, stages: List<Pair<Long, Int>>, trailing: ByteArray = ByteArray(0)): Pair<XiaomiActivityFileId, ByteArray> {
+    private fun sleepFile(version: Int = 2, bedTime: Long = bed, wakeTime: Long = wake, stages: List<Pair<Long, Int>>, trailing: ByteArray = ByteArray(0)): Pair<XiaomiActivityFileId, ByteArray> {
         val id = XiaomiActivityFileId(bedTime, 4, version, type = 0, subtype = 3, detailType = 0)
         val body = ByteWriter()
             .bytes("ffff0000000000".hexToBytes()) // 7 unknown bytes ("always FF FF ...")
             .u16le(420) // total sleep minutes (s16)
             .u32le(bedTime) // bed time
-            .u32le(wake) // wake-up time
+            .u32le(wakeTime) // wake-up time
             .bytes("000000".hexToBytes()) // 3 unknown bytes
             .u16le(90).u16le(250).u16le(60).u16le(20) // deep, light, REM, awake minutes (s16 each)
             .u8(0) // 1 unknown byte
@@ -171,6 +171,14 @@ class ActivityParsersTest {
         assertEquals(bed, session.startEpochSec)
         assertEquals(wake, session.endEpochSec)
         assertEquals(emptyList(), session.stages)
+
+        // WearBridge limit: a corrupt header cannot make a night longer than a day (ParserFuzzTest).
+        val (dayId, day) = sleepFile(wakeTime = bed + XiaomiActivityParsers.MAX_BED_TO_WAKE_SEC, stages = emptyList())
+        assertEquals(bed + 86_400, XiaomiActivityParsers.toSleepSession(SleepStagesParser.parse(dayId, day)!!)!!.endEpochSec)
+        val (longId, long) = sleepFile(wakeTime = bed + XiaomiActivityParsers.MAX_BED_TO_WAKE_SEC + 1, stages = emptyList())
+        assertNull(XiaomiActivityParsers.toSleepSession(SleepStagesParser.parse(longId, long)!!))
+        val (hugeId, huge) = sleepFile(bedTime = 16, wakeTime = 0xFFFF_FFFFL, stages = listOf(bed to 3))
+        assertNull(XiaomiActivityParsers.toSleepSession(SleepStagesParser.parse(hugeId, huge)!!))
 
         assertEquals(
             listOf(SleepStage.AWAKE, SleepStage.AWAKE, SleepStage.DEEP, SleepStage.LIGHT, SleepStage.REM, SleepStage.AWAKE, SleepStage.AWAKE),

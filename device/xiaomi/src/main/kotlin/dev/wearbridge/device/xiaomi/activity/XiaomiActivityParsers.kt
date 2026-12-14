@@ -80,14 +80,23 @@ object XiaomiActivityParsers {
     const val STAGE_WINDOW_SEC = 12 * 3600L
 
     /**
+     * WearBridge safety limit (not a protocol fact): a file whose wake-up time is more than this
+     * after its bed time is treated as corrupt, so a damaged header cannot store a "night" of years
+     * (found by ParserFuzzTest). GB has no such check.
+     */
+    const val MAX_BED_TO_WAKE_SEC = 24 * 3600L
+
+    /**
      * Builds a session: each record starts a span that lasts until the next record; the last span
      * lasts until the wake-up time (GB overlays the wake-up time as the end of sleep,
      * XiaomiSampleProvider.java:165-193). The session spans the bed and wake-up times and any stage
      * recorded before the bed time (GB: "might be later than first phase change",
-     * SleepStagesParser.java:72). Returns null for files GB ignores or an impossible time range.
+     * SleepStagesParser.java:72). Returns null for files GB ignores or an impossible time range
+     * (wake-up before bed time, or more than [MAX_BED_TO_WAKE_SEC] after it).
      */
     fun toSleepSession(file: SleepStagesFile): SleepSession? {
         if (!file.hasData || file.wakeupTimeEpochSec < file.bedTimeEpochSec) return null
+        if (file.wakeupTimeEpochSec - file.bedTimeEpochSec > MAX_BED_TO_WAKE_SEC) return null
         val window = (file.bedTimeEpochSec - STAGE_WINDOW_SEC)..(file.wakeupTimeEpochSec + STAGE_WINDOW_SEC)
         val records = file.stages.filter { it.timestampEpochSec in window }.sortedBy { it.timestampEpochSec }
         val spans = records.mapIndexedNotNull { i, rec ->

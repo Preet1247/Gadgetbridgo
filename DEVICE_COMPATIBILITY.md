@@ -212,6 +212,15 @@ in [XIAOMI_PROTOCOL.md §7](docs/research/XIAOMI_PROTOCOL.md).
   of code, resources, changelog and metadata found nothing ([GB_DEVICE_MATRIX.md §4](docs/research/GB_DEVICE_MATRIX.md)).
 - The newest Xiaomi band in the snapshot is the Smart Band 9 Pro ("Initial support", 0.83.0).
 - The snapshot predates all three devices.
+- **Newer upstream, secondary evidence only (2026-12-14).** The GitHub mirror the snapshot came
+  from stops at 0.83.0 (`git ls-remote`: `master` = tag `0.83.0` = `a0948ee`). Upstream moved to
+  Codeberg, which this environment cannot reach (nor gadgetbridge.org or release-note mirrors). A
+  web search summary of Gadgetbridge's release notes states that **0.87.0 added "initial support"
+  for Xiaomi Smart Band 10** (with Smart Band 9 Active and Watch S4), and a Codeberg issue
+  (#5606, "[Xiaomi Band 10] current experience") exists. This is a search result, not source:
+  it suggests Band 10 works with Gadgetbridge's Xiaomi protobuf code, but it says nothing
+  checkable about Band 10's **name pattern or transport (Classic SPP vs BLE)**, which stay
+  INFERRED below. Reading Gadgetbridge ≥ 0.87.0's `MiBand10Coordinator` would settle both.
 
 **Inferred (by WearBridge, unverified).** Each guess and the reason for it:
 

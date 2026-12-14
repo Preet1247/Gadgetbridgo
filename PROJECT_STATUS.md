@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-14 (after commit `3275075`)_
+_Last updated: 2026-12-14 (parser fuzz tests; BLE transport in progress)_
 
 ## Summary
 
@@ -40,6 +40,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Xiaomi SPP v1/v2 driver: auth, encryption, info, battery, time, notifications, calls, alarms, HR, steps, music, find device/phone, link loss | Known-answer crypto vectors, 7 framing tests, 12 end-to-end simulator tests |
 | Xiaomi activity and sleep history sync (daily details v1–4, sleep stages v2) | 30 driver tests (sync, transfer, parsers, file ids) + 5 DeviceManager tests |
 | Robustness against malformed watch input (audit H1, M4) | 5 tests, including 800 random commands over SPP v1 and v2 |
+| Parser fuzz tests: every parser that reads watch data, seeded random input | 10 tests, about 40,000 inputs; found and fixed audit L21 (a decades-long night from a corrupt sleep header) |
 | Simulated Xiaomi watch with fault injection and activity files | used by the end-to-end, sync, robustness and DeviceManager tests |
 | Android Bluetooth layer (RFCOMM, GATT queue, scanner, bonding, adapter state) | type-checked |
 | Keystore secret store | type-checked |
@@ -56,14 +57,14 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Task | Worker | Notes |
 |---|---|---|
-| — | — | Nothing is running. The next steps below are blocked or need a decision. |
+| Xiaomi BLE transport (unlocks the `DETECTION_ONLY` models), simulator and tests | W2 (worker agent) | Running. The lead reviews the GB citations, re-runs every suite and does the app integration before anything is committed. |
 
 ## Pending
 
 1. First AGP build in CI: fix Room/KSP, resource and lint issues it finds; commit the Room schema (L20).
 2. Hardware tests (TESTING_REPORT §5, now including activity sync and the volume key), starting with an SPP Xiaomi model.
 3. Smart Band 10/11/11 Pro confirmation with a real device.
-4. Xiaomi BLE transport (unlocks the `DETECTION_ONLY` models).
+4. App integration of the Xiaomi BLE transport (scanner matching, bonding, link factory) once the worker's driver side is reviewed.
 5. More activity file types (daily summary, sleep details, manual samples, workouts) and a "keep unparsed files on the watch" setting.
 6. Compose UI tests; battery and performance measurement.
 7. Second device family (Amazfit / Zepp OS).
@@ -73,7 +74,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 80 / 80 passed |
+| JVM (`jvmTests`) | 90 / 90 passed |
 | App unit tests (JVM harness) | 33 / 33 passed |
 | Android type-check | 0 errors |
 | Robolectric storage | not run (needs AGP) |
@@ -101,4 +102,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Protocol, reverse-engineering and compatibility documents written (W2/W3) and re-checked by the lead. Independent audit (W7): 3 high, 7 medium, 20 low, 12 info. First audit fix batches (`0e6f4b1`, `73db401`). |
 | 2026-12-14 | Activity and sleep sync for Xiaomi SPP (W1+W2, `27bf153`), reviewed and re-tested by the lead. |
 | 2026-12-14 | Second audit fix batch (`3275075`): every high and medium finding is now fixed. JVM 80/80, app 33/33. Push still blocked (403). |
-
+| 2026-12-14 | Parser fuzz tests added (90 JVM tests); they found and fixed audit L21. Upstream GB 0.87.0 reportedly added Smart Band 10 (secondary evidence only, recorded in DEVICE_COMPATIBILITY). BLE transport started. Push still blocked (403). |

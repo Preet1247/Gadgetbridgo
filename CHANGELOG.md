@@ -63,6 +63,9 @@ Versions follow semantic versioning once the first release is tagged.
 ### Fixed
 - A malformed message from the watch, or a failed acknowledgement write, could crash the app
   (audit H1).
+- A sleep-stages file with a valid checksum but a corrupt bed or wake-up time created a sleep
+  session spanning decades. Nights longer than 24 h between bed and wake-up time are now
+  refused (audit L21, found by fuzzing).
 - Bluetooth Classic link close in a cancelled coroutine leaked the socket (H2). `core/security`
   referenced a deleted Gradle script, breaking every Android build and the INTERNET guard (H3).
 - Pairing could race with the device list (M1). Same-key requests failed instead of waiting (M5).
@@ -78,6 +81,7 @@ Versions follow semantic versioning once the first release is tagged.
 
 ### Security
 - The "Replace authentication key" field hides the key and uses a password keyboard (L1).
+- Seeded fuzz tests for every parser that reads watch data (`ParserFuzzTest`).
 - Exports warn that they are plain JSON containing health data and MAC addresses (I5).
 
 ### Not yet verified
