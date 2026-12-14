@@ -49,7 +49,7 @@ only when fixed and verified. The fix is then recorded in [CHANGELOG.md](CHANGEL
 | P4 | Export and import cover devices, notification rules and health data, but not app settings. Import upserts rows by primary key, so a re-imported sample replaces the existing one. There is no smarter merge. The file is streamed into one transaction, so an invalid file changes nothing. *(Until 2026-12-14 the file was parsed fully into memory before writing: audit M2.)* | Import is intended for restoring to a fresh install. |
 | P5 | The protocol log is in memory only. It is lost when the process dies and capped at 2,000 events. | Deliberate, for privacy. |
 | P6 | Device-to-device transfer copies the database and settings but not pairing keys (they are Keystore-bound). After moving to a new phone, re-enter each device's key. | By design (ADR-006). |
-| P7 | No UI tests or performance measurements yet. | See TESTING_REPORT.md. |
+| P7 | No UI tests or performance measurements yet. Accessibility was reviewed by reading the code only (2026-12-14): labels for switches, icon buttons and day chips were fixed, but nothing has been checked with TalkBack, font scaling or Switch Access. | See TESTING_REPORT.md. A TalkBack pass belongs to the first hardware test session. |
 
 ## 5. Security notes
 

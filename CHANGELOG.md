@@ -47,6 +47,10 @@ Versions follow semantic versioning once the first release is tagged.
   device compatibility, testing report, known limitations, release guide.
 
 ### Changed
+- Accessibility: every setting with a switch is one row that toggles as a whole, and screen
+  readers announce its label with the state (they read an unnamed "switch" before). Alarm buttons
+  name their alarm, and the alarm editor's day chips are read as full day names instead of
+  ambiguous letters. Not yet checked with TalkBack on a device.
 - Heart-rate charts and the latest reading use a new time index instead of scanning the whole
   table. With a year of data this is roughly 20 to 500 times faster (measured with SQLite on a
   desktop).

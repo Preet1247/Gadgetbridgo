@@ -25,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +48,7 @@ import dev.wearbridge.core.storage.AppSettings
 import dev.wearbridge.core.storage.ThemeMode
 import dev.wearbridge.core.ui.SectionHeader
 import dev.wearbridge.core.ui.SettingsGroup
+import dev.wearbridge.core.ui.SwitchListItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -150,10 +150,11 @@ fun SettingsScreen(padding: PaddingValues, onOpen: (Screen) -> Unit) {
                     }
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ListItem(
-                        headlineContent = { Text("Dynamic colour") },
-                        supportingContent = { Text("Use colours from your wallpaper") },
-                        trailingContent = { Switch(checked = s.dynamicColor, onCheckedChange = vm::setDynamicColor) },
+                    SwitchListItem(
+                        headline = "Dynamic colour",
+                        supporting = "Use colours from your wallpaper",
+                        checked = s.dynamicColor,
+                        onCheckedChange = vm::setDynamicColor,
                     )
                 }
             }
@@ -161,15 +162,15 @@ fun SettingsScreen(padding: PaddingValues, onOpen: (Screen) -> Unit) {
         item {
             SectionHeader("Connection")
             SettingsGroup {
-                ListItem(
-                    headlineContent = { Text("Reconnect automatically") },
-                    supportingContent = { Text("Retries with increasing delays when a wearable goes out of range") },
-                    trailingContent = { Switch(checked = s.autoReconnect, onCheckedChange = vm::setAutoReconnect) },
+                SwitchListItem(
+                    headline = "Reconnect automatically",
+                    supporting = "Retries with increasing delays when a wearable goes out of range",
+                    checked = s.autoReconnect, onCheckedChange = vm::setAutoReconnect,
                 )
-                ListItem(
-                    headlineContent = { Text("Reconnect after restart") },
-                    supportingContent = { Text("Off: WearBridge is never started at boot") },
-                    trailingContent = { Switch(checked = s.reconnectOnBoot, onCheckedChange = vm::setReconnectOnBoot) },
+                SwitchListItem(
+                    headline = "Reconnect after restart",
+                    supporting = "Off: WearBridge is never started at boot",
+                    checked = s.reconnectOnBoot, onCheckedChange = vm::setReconnectOnBoot,
                 )
             }
         }
@@ -208,10 +209,10 @@ fun SettingsScreen(padding: PaddingValues, onOpen: (Screen) -> Unit) {
         item {
             SectionHeader("Developer")
             SettingsGroup {
-                ListItem(
-                    headlineContent = { Text("Protocol debugging") },
-                    supportingContent = { Text("Records commands, sizes and timing. Keys and personal content are always redacted.") },
-                    trailingContent = { Switch(checked = s.protocolDebug, onCheckedChange = vm::setDebug) },
+                SwitchListItem(
+                    headline = "Protocol debugging",
+                    supporting = "Records commands, sizes and timing. Keys and personal content are always redacted.",
+                    checked = s.protocolDebug, onCheckedChange = vm::setDebug,
                 )
                 NavRow(Icons.Outlined.Terminal, "Protocol console", "Connection events and Bluetooth traffic") { onOpen(Screen.ProtocolLog) }
             }

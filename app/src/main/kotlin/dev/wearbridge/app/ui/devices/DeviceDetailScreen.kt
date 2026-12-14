@@ -1,10 +1,9 @@
 package dev.wearbridge.app.ui.devices
 
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import android.os.Build
 import android.text.format.DateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.filled.Add
@@ -58,7 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.wearbridge.app.devices.ActivitySyncStatus
@@ -67,25 +72,24 @@ import dev.wearbridge.app.devices.DeviceSnapshot
 import dev.wearbridge.app.ui.Format
 import dev.wearbridge.app.ui.LocalSnackbar
 import dev.wearbridge.app.ui.appViewModel
+import dev.wearbridge.core.bluetooth.BluetoothPermissions
 import dev.wearbridge.core.model.Alarm
+import dev.wearbridge.core.model.AppFeature
 import dev.wearbridge.core.model.Capability
+import dev.wearbridge.core.model.ConnectionError
 import dev.wearbridge.core.model.ConnectionState
+import dev.wearbridge.core.model.PermissionPolicy
 import dev.wearbridge.core.ui.BatteryLabel
 import dev.wearbridge.core.ui.ConnectionStatus
 import dev.wearbridge.core.ui.SectionHeader
 import dev.wearbridge.core.ui.SettingsGroup
 import dev.wearbridge.core.ui.SupportBadge
+import dev.wearbridge.core.ui.SwitchListItem
+import dev.wearbridge.core.ui.SwitchRow
 import dev.wearbridge.core.ui.explanation
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import dev.wearbridge.core.bluetooth.BluetoothPermissions
-import dev.wearbridge.core.model.AppFeature
-import dev.wearbridge.core.model.ConnectionError
-import dev.wearbridge.core.model.PermissionPolicy
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -149,20 +153,18 @@ fun DeviceDetailScreen(padding: PaddingValues, address: String, onForgotten: () 
             item {
                 SectionHeader("Heart rate")
                 SettingsGroup {
-                    ListItem(
+                    SwitchListItem(
                         leadingContent = { Icon(Icons.Outlined.FavoriteBorder, contentDescription = null) },
-                        headlineContent = { Text("Live heart rate") },
-                        supportingContent = {
-                            Text(
-                                when {
-                                    !ready -> "Connect to measure"
-                                    realtime && d.realtimeHeartRate != null -> "${d.realtimeHeartRate} bpm"
-                                    realtime -> "Measuring…"
-                                    else -> "Uses more battery on the wearable while on"
-                                },
-                            )
+                        headline = "Live heart rate",
+                        supporting = when {
+                            !ready -> "Connect to measure"
+                            realtime && d.realtimeHeartRate != null -> "${d.realtimeHeartRate} bpm"
+                            realtime -> "Measuring…"
+                            else -> "Uses more battery on the wearable while on"
                         },
-                        trailingContent = { Switch(checked = realtime, onCheckedChange = vm::setRealtimeHeartRate, enabled = ready) },
+                        checked = realtime,
+                        onCheckedChange = vm::setRealtimeHeartRate,
+                        enabled = ready,
                     )
                 }
             }
@@ -205,10 +207,11 @@ fun DeviceDetailScreen(padding: PaddingValues, address: String, onForgotten: () 
         item {
             SectionHeader("Device")
             SettingsGroup {
-                ListItem(
-                    headlineContent = { Text("Keep connected") },
-                    supportingContent = { Text("Reconnect automatically when the wearable is in range") },
-                    trailingContent = { Switch(checked = d.autoConnect, onCheckedChange = { vm.setAutoConnect(it) }) },
+                SwitchListItem(
+                    headline = "Keep connected",
+                    supporting = "Reconnect automatically when the wearable is in range",
+                    checked = d.autoConnect,
+                    onCheckedChange = { vm.setAutoConnect(it) },
                 )
                 ListItem(
                     modifier = Modifier,
@@ -381,6 +384,7 @@ private fun Hint(text: String) {
 @Composable
 private fun AlarmRow(alarm: Alarm, onToggle: (Boolean) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
+    val name = "alarm at ${Format.time(context, alarm.hour, alarm.minute)}"
     ListItem(
         modifier = Modifier.padding(horizontal = 4.dp),
         leadingContent = { Icon(Icons.Outlined.Alarm, contentDescription = null) },
@@ -390,9 +394,13 @@ private fun AlarmRow(alarm: Alarm, onToggle: (Boolean) -> Unit, onEdit: () -> Un
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onEdit) { Text("Edit") }
-                IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = "Delete alarm") }
-                Switch(checked = alarm.enabled, onCheckedChange = onToggle)
+                TextButton(onClick = onEdit, modifier = Modifier.semantics { contentDescription = "Edit $name" }) { Text("Edit") }
+                IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = "Delete $name") }
+                Switch(
+                    checked = alarm.enabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.semantics { contentDescription = name.replaceFirstChar { it.uppercase() } },
+                )
             }
         },
     )
@@ -419,12 +427,13 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
                             selected = days and bit != 0,
                             onClick = { days = days xor bit },
                             label = { Text(day.getDisplayName(TextStyle.NARROW, Locale.getDefault())) },
+                            // One letter is ambiguous when read aloud (T, S): say the full name.
+                            modifier = Modifier.semantics { contentDescription = day.getDisplayName(TextStyle.FULL, Locale.getDefault()) },
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                SwitchRow(checked = smart, onCheckedChange = { smart = it }, modifier = Modifier.fillMaxWidth()) {
                     Text("Smart wake-up", Modifier.weight(1f))
-                    Switch(checked = smart, onCheckedChange = { smart = it })
                 }
             }
         },

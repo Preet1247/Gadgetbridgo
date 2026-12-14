@@ -211,6 +211,10 @@ DeviceManager (app)  ── one connection loop per device ──►  WearableDe
 * Connection errors are rendered from `ConnectionError.title/explanation` with a Connect button.
   The background loop only retries errors where `isRetryable()` is true. Others (missing key,
   failed auth, missing permission) wait for the user to act.
+* Accessibility: rows with a switch use `SwitchListItem` / `SwitchRow` (`core/ui`), which make
+  the whole row one toggleable node with `Role.Switch`, so a screen reader announces the label
+  with the state. Icon-only buttons have descriptions naming their target ("Delete alarm at
+  7:00"), and one-letter day chips are read as full day names. Charts carry a text summary.
 
 ## 8. Testing seams
 

@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import dev.wearbridge.core.model.ProtocolEvent
 import dev.wearbridge.core.model.Redaction
 import dev.wearbridge.core.protocol.bytes.toHex
 import dev.wearbridge.core.storage.AppSettings
+import dev.wearbridge.core.ui.SwitchRow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -78,7 +78,7 @@ fun ProtocolLogScreen(padding: PaddingValues) {
     ) {
         item {
             Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                SwitchRow(checked = settings.protocolDebug, onCheckedChange = vm::setDebug) {
                     Column(Modifier.weight(1f)) {
                         Text("Record protocol traffic", style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -86,7 +86,6 @@ fun ProtocolLogScreen(padding: PaddingValues) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    Switch(checked = settings.protocolDebug, onCheckedChange = vm::setDebug)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(selected = errorsOnly, onClick = { errorsOnly = !errorsOnly }, label = { Text("Errors only") })

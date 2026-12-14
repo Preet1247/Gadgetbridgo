@@ -20,7 +20,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +46,7 @@ import dev.wearbridge.core.storage.AppSettings
 import dev.wearbridge.core.storage.NotificationAppEntity
 import dev.wearbridge.core.ui.SectionHeader
 import dev.wearbridge.core.ui.SettingsGroup
+import dev.wearbridge.core.ui.SwitchListItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -169,25 +169,25 @@ fun NotificationsScreen(padding: PaddingValues) {
         item {
             SectionHeader("Forwarding")
             SettingsGroup {
-                ListItem(
-                    headlineContent = { Text("Forward notifications") },
-                    supportingContent = { Text("Off by default. Only apps you allow are forwarded.") },
-                    trailingContent = { Switch(checked = ui.settings.forwardNotifications, onCheckedChange = vm::setForwarding, enabled = ui.access) },
+                SwitchListItem(
+                    headline = "Forward notifications",
+                    supporting = "Off by default. Only apps you allow are forwarded.",
+                    checked = ui.settings.forwardNotifications, onCheckedChange = vm::setForwarding, enabled = ui.access,
                 )
-                ListItem(
-                    headlineContent = { Text("Incoming call alerts") },
-                    supportingContent = { Text("Shows the caller name from the dialer's notification. No phone or contacts permission needed.") },
-                    trailingContent = { Switch(checked = ui.settings.callAlerts, onCheckedChange = vm::setCallAlerts, enabled = ui.access) },
+                SwitchListItem(
+                    headline = "Incoming call alerts",
+                    supporting = "Shows the caller name from the dialer's notification. No phone or contacts permission needed.",
+                    checked = ui.settings.callAlerts, onCheckedChange = vm::setCallAlerts, enabled = ui.access,
                 )
-                ListItem(
-                    headlineContent = { Text("Show what's playing on the wearable") },
-                    supportingContent = { Text("Sends track, artist and play state for the music controls. Off by default; the buttons work either way.") },
-                    trailingContent = { Switch(checked = ui.settings.shareMediaInfo, onCheckedChange = vm::setShareMedia, enabled = ui.access) },
+                SwitchListItem(
+                    headline = "Show what's playing on the wearable",
+                    supporting = "Sends track, artist and play state for the music controls. Off by default; the buttons work either way.",
+                    checked = ui.settings.shareMediaInfo, onCheckedChange = vm::setShareMedia, enabled = ui.access,
                 )
-                ListItem(
-                    headlineContent = { Text("Allow new apps by default") },
-                    supportingContent = { Text("When off, apps must be allowed one by one.") },
-                    trailingContent = { Switch(checked = ui.settings.forwardAllAppsByDefault, onCheckedChange = vm::setAllByDefault) },
+                SwitchListItem(
+                    headline = "Allow new apps by default",
+                    supporting = "When off, apps must be allowed one by one.",
+                    checked = ui.settings.forwardAllAppsByDefault, onCheckedChange = vm::setAllByDefault,
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -208,10 +208,11 @@ fun NotificationsScreen(padding: PaddingValues) {
             item { Text("Loading apps…", Modifier.padding(16.dp)) }
         }
         items(filtered, key = { it.packageName }) { app ->
-            ListItem(
-                headlineContent = { Text(app.label) },
-                supportingContent = { if (!app.explicit) Text("Default") },
-                trailingContent = { Switch(checked = app.enabled, onCheckedChange = { vm.setApp(app.packageName, it) }) },
+            SwitchListItem(
+                headline = app.label,
+                supporting = if (app.explicit) null else "Default",
+                checked = app.enabled,
+                onCheckedChange = { vm.setApp(app.packageName, it) },
             )
         }
     }

@@ -106,3 +106,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Parser fuzz tests added (90 JVM tests); they found and fixed audit L21. Upstream GB 0.87.0 reportedly added Smart Band 10 (secondary evidence only, recorded in DEVICE_COMPATIBILITY). BLE transport started. Push still blocked (403). |
 | 2026-12-14 | Demo heart rate and sleep hidden where real data exists (F10); time index on heart rate. |
 | 2026-12-14 | Zepp OS protocol core added (ADR-013); 110 JVM tests. |
+| 2026-12-14 | Accessibility pass by code review: switch rows, alarm controls, day chips. |
