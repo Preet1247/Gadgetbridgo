@@ -13,6 +13,7 @@ Versions follow semantic versioning once the first release is tagged.
   its services list. Tested against a new simulated Zepp OS watch only (28 end-to-end tests); not
   hardware-verified; no activity, sleep or workout history (KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9).
 - CI prints the lint report in its log.
+- CI actions are pinned to full commit SHAs, the ones our last green run used (audit I11).
 - **Setting "Keep unreadable activity files on the watch"** (Settings › Privacy & data, off by
   default): Xiaomi activity files WearBridge cannot read yet (workouts, summaries, SpO2 and
   others) are then left unacknowledged on the watch instead of being acknowledged as Gadgetbridge

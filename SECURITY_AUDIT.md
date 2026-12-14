@@ -121,7 +121,7 @@ no change).
 | I6 | CI release build signed with the debug key | Accepted (documented in docs/RELEASE.md) |
 | I7, I8, I9 | Permissions, log hygiene, constant-time comparisons: checked and sound | — |
 | I10 | No SPDX headers in source files | Accepted; licence in LICENSE, README and About screen |
-| I11 | CI actions pinned to major tags, not commit SHAs | Open: needs SHAs looked up on GitHub |
+| I11 | CI actions pinned to major tags, not commit SHAs | **Fixed** 2026-12-14: every `uses:` names a full commit SHA, the one GitHub resolved for `v4` in our own green run 49380661739 (from its "Download action repository" log lines). Updating an action is now a deliberate edit. *Superseded: "Open: needs SHAs looked up on GitHub".* |
 | I12 | The CI INTERNET guard never ran (because of H3); the lint comment contradicted `abortOnError` | **Fixed** (`0e6f4b1`) |
 
 Corrections to claims made earlier in this document:

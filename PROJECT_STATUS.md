@@ -55,7 +55,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | DeviceManager (one loop per device, backoff, Bluetooth-off handling, user-initiated reconnect, persistence, activity sync) | 17 tests against the simulator |
 | Notification bridge without phone/contacts permissions | 8 rule tests |
 | Permission-minimal manifest (9 permissions, no INTERNET) | PERMISSIONS_AUDIT.md; CI guard |
-| Independent audit and fixes | SECURITY_AUDIT.md §5: all high and medium fixed; L20 fixed (Room schema v1 committed); open: I11 (CI action SHAs) |
+| Independent audit and fixes | SECURITY_AUDIT.md §5: all high and medium fixed; L20 fixed (Room schema v1 committed); I11 fixed (CI actions pinned to commit SHAs) |
 | First lint report reviewed (run 49380661739: 0 errors, 5 warnings) | 3 handled (icon folder renamed; 2 suppressed with evidence), 2 kept (SDK 37, KNOWN_LIMITATIONS P8) |
 | Setting "Keep unreadable activity files on the watch" (Xiaomi) | 1 driver test, 1 DeviceManager test |
 | CI workflow and first Android build | `.github/workflows/android.yml`: green since run 49377986446 (`5592aad`) after two fixes (`core:storage` api dependencies, one lint error) |
@@ -76,7 +76,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 5. More activity file types (daily summary, sleep details, manual samples, workouts). ~~A "keep unparsed files on the watch" setting~~ done 2026-12-14.
 6. Compose UI tests; battery and performance measurement.
 7. ~~Zepp OS driver~~ done 2026-12-14. Next for Zepp OS: hardware check (ZEPP-3/4/9), then activity and sleep history (ZEPP-1).
-8. Pin CI actions to commit SHAs (I11).
+8. ~~Pin CI actions to commit SHAs (I11)~~ done 2026-12-14.
 
 ## Test results
 
