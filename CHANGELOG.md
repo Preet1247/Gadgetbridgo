@@ -15,7 +15,7 @@ Versions follow semantic versioning once the first release is tagged.
   services list, connection (MTU, ping), battery, current time, find watch / find phone,
   notifications and calls, and alarms, as Gadgetbridge sends them. Notification text has NUL
   characters removed and the body is cut at 512 characters without splitting a character.
-- **Zepp OS live heart rate and steps codecs** (`device/zeppos/services/ZeppOsRealtime.kt`), no driver yet.
+- **Zepp OS live heart rate, steps and music codecs** (`device/zeppos/services/`), no driver yet.
 - **Zepp OS watches are recognised in the scanner:** the 21 models Gadgetbridge supports appear as
   "Detected only" instead of not at all. They cannot be paired yet.
 - **Pairing refuses recognised-only models** before touching a device saved at the same address,

@@ -16,6 +16,9 @@ object ZeppOsEndpoints {
     const val ALARMS = 0x000f
     const val CONNECTION = 0x0015
     const val FIND_DEVICE = 0x001a
+    const val MUSIC = 0x001b
+    const val HEART_RATE = 0x001d
+    const val STEPS = 0x0016
     const val NOTIFICATIONS = 0x001e
     const val BATTERY = 0x0029
 }

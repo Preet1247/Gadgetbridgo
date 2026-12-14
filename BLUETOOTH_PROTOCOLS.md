@@ -572,6 +572,17 @@ Find phone: watch `11` start, phone answers `12 01` (the watch sends the mode on
 * Record: byte 0 unknown, bytes 1-2 steps (u16 LE), 10 bytes unread. GB treats the value as the
   day's running count.
 
+**Music `0x001b`** (`Z/services/ZeppOsMusicService.java:33-45, 56-136`; layout
+`H/HuamiSupport.java:1469-1555`; flags `J/devices/huami/HuamiService.java:213-219`):
+* Phone `03 | flags | fields`, each field present only with its flag: `01` state (playing u8,
+  `00`, position u16 s), `02` artist\0, `04` album\0, `08` track\0 (UTF-8, GB truncates to 80
+  characters and leaves out empty strings), `10` duration u16 s, `40` volume u8 %. GB sends the
+  volume alone (`03 40 | volume`). `20` "nothing playing" is defined but not sent.
+* Watch `04 01` music screen opened (GB answers after about 100 ms: "If we send it right as the
+  app notifies us that it opened, it won't be recognized", `H/HuamiSupport.java:1417-1428`),
+  `04 02` closed, `05 | button` with `00` play, `01` pause, `03` next, `04` previous, `05` volume up,
+  `06` volume down.
+
 **Implementation status (2026-12-14):** every message above has an encoder or parser in
 `device/zeppos/src/main/kotlin/dev/wearbridge/device/zeppos/services/`, tested in
 `ZeppOsServicesTest` against bytes assembled by hand from the cited code (CONFIRMED-TEST for the
@@ -580,9 +591,11 @@ impossible values (battery level outside 0-100, alarm hour 24, slot 10, repeat b
 instead of stored or defaulted (GB reports 50 % for a short battery record); NUL is removed from
 notification strings; the body is cut without splitting a surrogate pair; all notifications use
 type `FA` and offer no reply; the watch's "mute call" maps to WearBridge's MUTE (GB: IGNORE);
-steps messages of the wrong length are refused (GB logs and drops them).
+steps messages of the wrong length are refused (GB logs and drops them); music sends an unknown
+position as 0 and leaves out an unknown duration (GB sends 0xFFFF for both) and caps values past
+16 bits instead of wrapping.
 
-Not read yet: music, weather, activity fetch, device settings
+Not read yet: weather, activity fetch, device settings
 (config service). Model detection: GB matches Zepp OS models by Bluetooth name per coordinator;
 the list was not extracted.
 
