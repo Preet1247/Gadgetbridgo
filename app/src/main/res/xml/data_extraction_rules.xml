@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ backup policy. Nothing is uploaded to cloud backup (local-first, no cloud).
+  Device-to-device transfer may copy settings and the health database, but never the encrypted
+  secrets file: its Keystore key cannot leave this phone, so the ciphertext would be useless anyway.
+  Use Settings > Export data for explicit, user-controlled backups.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="wearbridge_secrets.xml" />
+    </device-transfer>
+</data-extraction-rules>

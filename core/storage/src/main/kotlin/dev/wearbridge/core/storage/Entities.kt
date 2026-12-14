@@ -1,0 +1,61 @@
+package dev.wearbridge.core.storage
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/** A device the user added. Secrets (auth keys) are NOT stored here: see core:security. */
+@Entity(tableName = "devices")
+data class DeviceEntity(
+    @PrimaryKey val address: String,
+    val modelId: String,
+    val alias: String,
+    val addedAtEpochMs: Long,
+    val lastConnectedAtEpochMs: Long? = null,
+    val lastSyncAtEpochMs: Long? = null,
+    val autoConnect: Boolean = true,
+    val firmwareVersion: String? = null,
+    val lastBatteryPercent: Int? = null,
+)
+
+@Entity(tableName = "heart_rate", primaryKeys = ["address", "timestampEpochSec"])
+data class HeartRateEntity(
+    val address: String,
+    val timestampEpochSec: Long,
+    val bpm: Int,
+)
+
+/** Highest step count the device reported for a local calendar day. */
+@Entity(tableName = "daily_steps", primaryKeys = ["address", "epochDay"])
+data class DailyStepsEntity(
+    val address: String,
+    val epochDay: Long,
+    val steps: Int,
+    val updatedAtEpochMs: Long,
+)
+
+@Entity(tableName = "activity_samples", primaryKeys = ["address", "timestampEpochSec"])
+data class ActivitySampleEntity(
+    val address: String,
+    val timestampEpochSec: Long,
+    val steps: Int?,
+    val heartRateBpm: Int?,
+    val caloriesKcal: Int?,
+    val intensity: Int?,
+)
+
+@Entity(tableName = "sleep_spans", primaryKeys = ["address", "startEpochSec"], indices = [Index("endEpochSec")])
+data class SleepSpanEntity(
+    val address: String,
+    val startEpochSec: Long,
+    val endEpochSec: Long,
+    /** [dev.wearbridge.core.model.SleepStage] name. */
+    val stage: String,
+)
+
+/** Per-app notification forwarding choice (absent = default from settings). */
+@Entity(tableName = "notification_apps")
+data class NotificationAppEntity(
+    @PrimaryKey val packageName: String,
+    val enabled: Boolean,
+)

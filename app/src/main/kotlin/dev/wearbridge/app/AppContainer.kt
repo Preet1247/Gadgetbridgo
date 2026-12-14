@@ -1,0 +1,127 @@
+package dev.wearbridge.app
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.os.Build
+import android.text.format.DateFormat
+import dev.wearbridge.app.devices.DemoDriver
+import dev.wearbridge.app.devices.DemoWatchHost
+import dev.wearbridge.app.devices.DeviceManager
+import dev.wearbridge.app.devices.RoomDeviceStore
+import dev.wearbridge.app.devices.RoutingLinkFactory
+import dev.wearbridge.app.notifications.WearBridgeNotificationListener
+import dev.wearbridge.app.phone.FindPhoneAlert
+import dev.wearbridge.app.phone.MediaBridge
+import dev.wearbridge.app.phone.PhoneIntegration
+import dev.wearbridge.app.privacy.PrivacyInspector
+import dev.wearbridge.app.service.AppNotifications
+import dev.wearbridge.app.service.BootReceiver
+import dev.wearbridge.app.service.ConnectionService
+import dev.wearbridge.core.bluetooth.AndroidLinkFactory
+import dev.wearbridge.core.bluetooth.BluetoothAvailability
+import dev.wearbridge.core.bluetooth.BluetoothScanner
+import dev.wearbridge.core.bluetooth.BondManager
+import dev.wearbridge.core.protocol.driver.DeviceRegistry
+import dev.wearbridge.core.protocol.driver.DriverDependencies
+import dev.wearbridge.core.protocol.log.ProtocolLogBuffer
+import dev.wearbridge.core.security.KeystoreSecretStore
+import dev.wearbridge.core.storage.DataExporter
+import dev.wearbridge.core.storage.SettingsStore
+import dev.wearbridge.core.storage.WearBridgeDatabase
+import dev.wearbridge.device.xiaomi.PhoneIdentity
+import dev.wearbridge.device.xiaomi.XiaomiDriver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+/**
+ * Manual dependency injection: one object graph for the process. Small enough that a DI framework
+ * would add build time and dependencies without paying for itself (see ARCHITECTURE.md, ADR-002).
+ */
+class AppContainer(private val app: Application) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appContext: Context get() = app
+
+    val settings = SettingsStore(app)
+    val database = WearBridgeDatabase.open(app)
+    val secrets = KeystoreSecretStore(app)
+    val availability = BluetoothAvailability(app)
+    val scanner = BluetoothScanner(app)
+    val bonds = BondManager(app)
+    val protocolLog = ProtocolLogBuffer()
+    val demo = DemoWatchHost(appScope)
+    val exporter = DataExporter(database)
+    val privacy = PrivacyInspector(app, database)
+
+    private val phoneIdentity = {
+        PhoneIdentity(Build.VERSION.SDK_INT, Build.MODEL ?: "Android", Locale.getDefault().country.ifEmpty { "US" })
+    }
+    private val use24HourClock = { DateFormat.is24HourFormat(app) }
+
+    val registry = DeviceRegistry(
+        listOf(
+            XiaomiDriver(phoneIdentity, use24HourClock, Dispatchers.Default),
+            DemoDriver(phoneIdentity, use24HourClock, Dispatchers.Default),
+        ),
+    )
+
+    private val deps = DriverDependencies(
+        links = RoutingLinkFactory(AndroidLinkFactory(app, availability), demo),
+        secrets = secrets,
+        log = protocolLog,
+    )
+
+    val deviceManager = DeviceManager(
+        appScope, registry, deps, RoomDeviceStore(database),
+        autoReconnect = { settings.current().autoReconnect },
+        adapterState = availability.state,
+    )
+    val findPhone = FindPhoneAlert(app, appScope)
+    private val media = MediaBridge(app, ComponentName(app, WearBridgeNotificationListener::class.java))
+    val phone = PhoneIntegration(app, appScope, deviceManager, media, findPhone, protocolLog)
+
+    fun start() {
+        AppNotifications.createChannels(app)
+        demo.start()
+        deviceManager.start()
+        phone.start()
+        appScope.launch {
+            settings.settings.map { it.protocolDebug }.distinctUntilChanged().collect { protocolLog.debugEnabled = it }
+        }
+        appScope.launch {
+            deviceManager.keepAlive.collect { needed ->
+                if (needed) withContext(Dispatchers.Main) { ConnectionService.start(app) }
+            }
+        }
+        appScope.launch { applyRetention() }
+    }
+
+    /** Deletes samples older than the retention period chosen in settings (0 = keep forever). */
+    suspend fun applyRetention(): Int {
+        val days = settings.current().retentionDays
+        if (days <= 0) return 0
+        return database.prune(System.currentTimeMillis() / 1000 - days * 86_400L)
+    }
+
+    suspend fun forgetDevice(address: String) {
+        deviceManager.forget(address)
+        secrets.deleteAllFor(address)
+    }
+
+    /** "Delete all data": devices, health history, settings and every stored key. */
+    suspend fun deleteAllData() {
+        deviceManager.disconnectAll()
+        database.devices().all().forEach { forgetDevice(it.address) }
+        withContext(Dispatchers.IO) { database.clearAllTables() }
+        secrets.wipe()
+        settings.clear()
+        BootReceiver.setEnabled(app, false)
+        protocolLog.clear()
+    }
+}
