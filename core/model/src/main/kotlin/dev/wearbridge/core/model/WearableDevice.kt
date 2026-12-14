@@ -35,6 +35,12 @@ interface WearableDevice {
     /** Disconnect and release all resources. Safe to call in any state. */
     suspend fun disconnect()
 
+    /**
+     * Disconnects and releases the instance for good, including any coroutines it owns. The owner
+     * calls this when it drops the device (forget, re-pair); the instance is not used afterwards.
+     */
+    suspend fun dispose() = disconnect()
+
     fun <T : DeviceFeature> feature(type: KClass<T>): T?
 }
 
@@ -47,6 +53,13 @@ class DeviceException(val error: ConnectionError, cause: Throwable? = null) :
 sealed interface DeviceEvent {
     data class FindPhone(val start: Boolean) : DeviceEvent
     data class MusicControl(val action: MusicAction) : DeviceEvent
+
+    /**
+     * The wearable's volume control, carrying the volume it asks for (normally 0-100, passed on
+     * unchanged). The phone compares it
+     * with its own media volume to decide whether to step up or down (as Gadgetbridge does).
+     */
+    data class MusicVolume(val requestedPercent: Int) : DeviceEvent
     data class NotificationDismissed(val notificationId: Int) : DeviceEvent
     data class CallAction(val action: Action) : DeviceEvent {
         enum class Action { ACCEPT, REJECT, IGNORE, MUTE }

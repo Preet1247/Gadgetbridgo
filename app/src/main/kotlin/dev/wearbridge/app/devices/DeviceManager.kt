@@ -19,6 +19,7 @@ import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.engine.ReconnectPolicy
 import dev.wearbridge.core.storage.DeviceEntity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -153,14 +155,33 @@ class DeviceManager(
 
     /** Addresses whose connection loop is running. */
     private val looping = MutableStateFlow<Set<String>>(emptySet())
+    private val _keepAlive = MutableStateFlow(false)
 
-    /** True while a real (non-simulated) device should be kept connected: drives the foreground service. */
-    val keepAlive: StateFlow<Boolean> = looping.map { set ->
-        set.any { !it.equals(DemoWatch.ADDRESS, ignoreCase = true) }
-    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, false)
+    /**
+     * True while a real (non-simulated) device should be kept connected: drives the foreground service.
+     * Updated together with the loop set (not derived asynchronously), so it is current as soon as a
+     * loop has been started.
+     */
+    val keepAlive: StateFlow<Boolean> = _keepAlive.asStateFlow()
+
+    private fun updateLooping(transform: (Set<String>) -> Set<String>) {
+        val set = looping.updateAndGet(transform)
+        _keepAlive.value = set.any { !it.equals(DemoWatch.ADDRESS, ignoreCase = true) }
+    }
 
     private var started = false
 
+    /** Set by [connectSaved]; read and written under [structure]. */
+    private var savedDevicesArmed = false
+
+    /** Completed once the saved devices have been loaded for the first time. */
+    private val savedDevicesLoaded = CompletableDeferred<Unit>()
+
+    /**
+     * Loads the saved devices. It does not connect them: see [connectSaved]. Any process start runs
+     * this, including one the system makes on its own (for example to bind the notification listener
+     * after boot), and such a start must not reconnect the wearable behind the user's back (audit M3).
+     */
     fun start() {
         if (started) return
         started = true
@@ -174,12 +195,35 @@ class DeviceManager(
                     for (entity in list) {
                         if (managed.containsKey(entity.address)) continue
                         val m = createLocked(entity.address, entity.modelId) ?: continue
-                        if (entity.autoConnect && reconnect) startLoop(entity.address, m)
+                        if (savedDevicesArmed && entity.autoConnect && reconnect) startLoop(entity.address, m)
                     }
                 }
+                savedDevicesLoaded.complete(Unit)
             }
         }
     }
+
+    /**
+     * Starts keeping the saved devices with auto-connect on connected. Called when the user opens the
+     * app, at boot when "Reconnect after restart" is on, and when Android restarts the connection
+     * service. Only the first call in a process does anything, so a device the user disconnected is
+     * not reconnected by, say, the activity being recreated. The returned job completes once the
+     * saved devices are loaded and their connection loops started ([keepAlive] is then up to date).
+     */
+    fun connectSaved(): Job =
+        scope.launch {
+            savedDevicesLoaded.await()
+            val reconnect = autoReconnect()
+            structure.withLock {
+                if (savedDevicesArmed) return@withLock
+                savedDevicesArmed = true
+                if (!reconnect) return@withLock
+                for (entity in entities.value.values) {
+                    val m = managed[entity.address] ?: continue // no driver for its model
+                    if (entity.autoConnect) startLoop(entity.address, m)
+                }
+            }
+        }
 
     fun device(address: String): WearableDevice? = managed[address]?.device
 
@@ -242,16 +286,37 @@ class DeviceManager(
 
     /** Disconnect until the user connects again (or the app restarts with auto-connect on). */
     suspend fun disconnect(address: String) {
-        val m = managed[address] ?: return
-        m.loop?.cancel()
-        m.loop = null
-        m.overlay.value = null
+        // The loop is changed under the lock, like connect() does, so a concurrent connect() cannot
+        // install a loop that this call then misses (audit L6). The slow disconnect runs outside it.
+        val m = structure.withLock {
+            val m = managed[address] ?: return
+            m.loop?.cancel()
+            m.loop = null
+            m.overlay.value = null
+            m
+        }
         m.device.disconnect()
     }
 
+    /**
+     * Turning auto-connect off stops a loop that is still trying to connect (audit L5). A device that
+     * is connected stays connected, but is not reconnected once the link drops (see [startLoop]).
+     */
     suspend fun setAutoConnect(address: String, enabled: Boolean) {
         store.setAutoConnect(address, enabled)
-        if (enabled) connect(address)
+        entities.update { e -> e[address]?.let { e + (address to it.copy(autoConnect = enabled)) } ?: e }
+        if (enabled) {
+            connect(address)
+        } else {
+            structure.withLock {
+                val m = managed[address] ?: return@withLock
+                if (m.device.connectionState.value != ConnectionState.Ready) {
+                    m.loop?.cancel()
+                    m.loop = null
+                    m.overlay.value = null
+                }
+            }
+        }
     }
 
     suspend fun rename(address: String, alias: String) = store.setAlias(address, alias.trim().ifEmpty { "Wearable" })
@@ -382,7 +447,8 @@ class DeviceManager(
         val m = managed.remove(address) ?: return
         m.loop?.cancel()
         m.jobs.forEach { it.cancel() }
-        runCatching { m.device.disconnect() }
+        // dispose(), not disconnect(): the instance is dropped, so its own coroutines go too (audit L7).
+        runCatching { m.device.dispose() }
         live.update { it - address }
         _activitySync.update { it - address }
     }
@@ -429,6 +495,8 @@ class DeviceManager(
                     if (m.device.connectionState.value == ConnectionState.Disconnected) break
                 }
                 if (!autoReconnect()) break
+                // Auto-connect turned off for this device: no more automatic attempts (audit L5).
+                if (entities.value[address]?.autoConnect == false) break
                 attempt++
                 if (!policy.shouldRetry(attempt)) break
                 val wait = policy.delayFor(attempt)
@@ -437,9 +505,9 @@ class DeviceManager(
             }
             m.overlay.value = null
         }.also { job ->
-            looping.update { it + address }
+            updateLooping { it + address }
             job.invokeOnCompletion {
-                looping.update { set -> if (managed[address]?.loop?.isActive == true) set else set - address }
+                updateLooping { set -> if (managed[address]?.loop?.isActive == true) set else set - address }
             }
         }
     }

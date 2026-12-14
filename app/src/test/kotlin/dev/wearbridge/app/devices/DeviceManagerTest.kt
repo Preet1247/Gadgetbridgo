@@ -340,11 +340,64 @@ class DeviceManagerTest {
     }
 
     @Test
-    fun `stored devices with auto-connect are connected on start`() = runTest {
+    fun `saved devices are connected only once connectSaved is called`() = runTest {
+        val f = fixture()
+        f.store.upsert(DeviceEntity(address, DemoWatch.model.id, "Saved", addedAtEpochMs = 1))
+        advanceTimeBy(30_000)
+        runCurrent()
+        // A process start alone (e.g. the system binding the notification listener) connects nothing.
+        assertEquals(ConnectionState.Disconnected, f.manager.devices.value.single().state)
+        assertFalse(f.watch.authenticated)
+        assertFalse(f.manager.keepAlive.value)
+
+        f.manager.connectSaved()
+        f.manager.devices.first { it.singleOrNull()?.state == ConnectionState.Ready }
+        assertNotNull(f.store.devices.value.single().lastConnectedAtEpochMs)
+    }
+
+    @Test
+    fun `connectSaved does not reconnect a device the user disconnected`() = runTest {
         val f = fixture()
         f.store.upsert(DeviceEntity(address, DemoWatch.model.id, "Saved", addedAtEpochMs = 1))
         runCurrent()
+        f.manager.connectSaved()
         f.manager.devices.first { it.singleOrNull()?.state == ConnectionState.Ready }
-        assertNotNull(f.store.devices.value.single().lastConnectedAtEpochMs)
+        f.manager.disconnect(address)
+        runCurrent()
+        f.manager.connectSaved() // e.g. the activity is recreated
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(ConnectionState.Disconnected, f.manager.devices.value.single().state)
+    }
+
+    @Test
+    fun `turning auto-connect off stops the retries`() = runTest {
+        val f = fixture()
+        f.pair()
+        runCurrent()
+        f.watch.dropConnection()
+        runCurrent()
+        assertIs<ConnectionState.WaitingToReconnect>(f.manager.devices.value.single().state)
+        f.manager.setAutoConnect(address, false)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertIs<ConnectionState.Failed>(f.manager.devices.value.single().state)
+        assertFalse(f.watch.authenticated)
+        assertFalse(f.manager.keepAlive.value)
+    }
+
+    @Test
+    fun `with auto-connect off a connected device stays connected but is not reconnected`() = runTest {
+        val f = fixture()
+        f.pair()
+        runCurrent()
+        f.manager.setAutoConnect(address, false)
+        runCurrent()
+        assertEquals(ConnectionState.Ready, f.manager.devices.value.single().state)
+        f.watch.dropConnection()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertIs<ConnectionState.Failed>(f.manager.devices.value.single().state)
+        assertFalse(f.watch.authenticated)
     }
 }

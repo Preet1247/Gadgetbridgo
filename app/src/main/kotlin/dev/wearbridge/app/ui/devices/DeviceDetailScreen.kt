@@ -1,5 +1,9 @@
 package dev.wearbridge.app.ui.devices
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -447,17 +451,25 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
 private fun KeyDialog(onDismiss: () -> Unit, onSave: (String) -> String?) {
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var showKey by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Replace authentication key") },
         text = {
+            // Same protection as the pairing dialog: hidden by default, and a password keyboard so
+            // the IME neither learns nor suggests the key (audit L1).
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it.trim(); error = null },
                 label = { Text("New key") },
                 singleLine = true,
                 isError = error != null,
-                supportingText = { error?.let { Text(it) } },
+                supportingText = { Text(error ?: "Stored encrypted with the Android Keystore") },
+                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                trailingIcon = {
+                    TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
+                },
             )
         },
         confirmButton = { TextButton(onClick = { error = onSave(text) }) { Text("Save") } },

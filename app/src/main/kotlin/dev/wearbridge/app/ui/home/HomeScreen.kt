@@ -47,6 +47,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dev.wearbridge.app.AppContainer
+import dev.wearbridge.app.devices.DemoWatch
 import dev.wearbridge.app.devices.DeviceSnapshot
 import dev.wearbridge.app.ui.Format
 import dev.wearbridge.app.ui.Screen
@@ -94,7 +95,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val ui: StateFlow<HomeUi> = combine(
         c.deviceManager.devices,
         today.flatMapLatest { day ->
-            c.database.health().observeDailyStepTotals(day).map { list -> list.firstOrNull { it.epochDay == day }?.steps }
+            c.database.health().observeDailyStepTotals(day, DemoWatch.ADDRESS).map { list -> list.firstOrNull { it.epochDay == day }?.steps }
         },
         c.database.health().observeLatestHeartRate(),
         today.flatMapLatest {

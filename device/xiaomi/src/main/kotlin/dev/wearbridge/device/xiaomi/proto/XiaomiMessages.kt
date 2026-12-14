@@ -5,6 +5,7 @@ import dev.wearbridge.core.model.BatteryInfo
 import dev.wearbridge.core.model.ChargingState
 import dev.wearbridge.core.model.DeviceInfo
 import dev.wearbridge.core.model.IncomingCall
+import dev.wearbridge.core.model.DeviceEvent
 import dev.wearbridge.core.model.MusicAction
 import dev.wearbridge.core.model.MusicState
 import dev.wearbridge.core.model.WearNotification
@@ -287,15 +288,20 @@ object XiaomiMessages {
             }
         }
 
-        /** MediaKey: key 0 play, 1 pause, 3 previous, 4 next, 5 volume (volume field 100 = up, 0 = down). */
-        fun parseButton(cmd: XiaomiCommand): MusicAction? {
+        /**
+         * MediaKey: key=1 (0 play, 1 pause, 3 previous, 4 next, 5 volume), volume=2.
+         * For key 5 the volume field is the volume the watch asks for; Gadgetbridge compares it with
+         * the phone's current volume to choose up or down (XiaomiMusicService.java:88-97). An absent
+         * field reads as 0 there (protobuf default), so it means "down"; the same is done here.
+         */
+        fun parseButton(cmd: XiaomiCommand): DeviceEvent? {
             val key = cmd.section(XiaomiCommand.MUSIC)?.message(2) ?: return null
             return when (key.int(1)) {
-                0 -> MusicAction.PLAY
-                1 -> MusicAction.PAUSE
-                3 -> MusicAction.PREVIOUS
-                4 -> MusicAction.NEXT
-                5 -> if ((key.int(2) ?: 0) >= 50) MusicAction.VOLUME_UP else MusicAction.VOLUME_DOWN
+                0 -> DeviceEvent.MusicControl(MusicAction.PLAY)
+                1 -> DeviceEvent.MusicControl(MusicAction.PAUSE)
+                3 -> DeviceEvent.MusicControl(MusicAction.PREVIOUS)
+                4 -> DeviceEvent.MusicControl(MusicAction.NEXT)
+                5 -> DeviceEvent.MusicVolume(key.int(2) ?: 0)
                 else -> null
             }
         }

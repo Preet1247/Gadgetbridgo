@@ -1,5 +1,9 @@
 package dev.wearbridge.app
 
+import kotlinx.coroutines.CoroutineExceptionHandler
+import dev.wearbridge.core.model.ProtocolEvent
+import dev.wearbridge.core.model.Direction
+import dev.wearbridge.core.model.Sensitivity
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
@@ -47,7 +51,20 @@ import kotlinx.coroutines.delay
  * would add build time and dependencies without paying for itself (see ARCHITECTURE.md, ADR-002).
  */
 class AppContainer(private val app: Application) {
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /**
+     * An exception escaping an app coroutine is recorded (class name only, no message: it could hold
+     * personal data) instead of reaching the thread's uncaught-exception handler, which would kill the
+     * process and with it notification forwarding (audit H1). The failed coroutine itself is not
+     * restarted; device drivers have their own guard that also fails the connection.
+     */
+    val appScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
+            protocolLog.log(
+                ProtocolEvent(System.currentTimeMillis(), "", Direction.INTERNAL, "app",
+                    "Unexpected error in a background task (${e.javaClass.simpleName})", sensitivity = Sensitivity.PUBLIC, isError = true),
+            )
+        },
+    )
     val appContext: Context get() = app
 
     val settings = SettingsStore(app)

@@ -1,5 +1,7 @@
 package dev.wearbridge.device.xiaomi
 
+import dev.wearbridge.core.model.ConnectionError
+import dev.wearbridge.core.model.DeviceException
 import dev.wearbridge.core.model.Direction
 import dev.wearbridge.core.model.ProtocolEvent
 import dev.wearbridge.core.model.ProtocolLogSink
@@ -23,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /** Decoded inbound traffic. */
@@ -81,13 +85,16 @@ class XiaomiSppChannel(
 
     @Volatile
     private var encryptionActive = false
+
+    @Volatile
+    private var closed = false
     private var v1FrameSerial = 0
     private var v1EncryptionCounter = 0
     private var v2Sequence = 0
 
     suspend fun open() {
         link.connect(BluetoothUuids.SPP)
-        reader = scope.launch(start = CoroutineStart.UNDISPATCHED) { link.incoming.collect { onBytes(it) } }
+        reader = scope.launch(start = CoroutineStart.UNDISPATCHED) { readLoop() }
 
         write("version request", SppV1.versionRequest(), Sensitivity.PUBLIC)
         val versionPayload = try {
@@ -130,7 +137,15 @@ class XiaomiSppChannel(
         val isAuth = command.type == CommandType.AUTH
         val plain = command.encode()
         val sensitivity = if (isAuth) Sensitivity.SECRET else Sensitivity.PERSONAL
+        // Both framings carry the length in a u16 (v1: payload + 3; v2: payload). A larger command
+        // cannot be framed; masking the length would desynchronise the watch's deframer.
+        val limit = if (version == 1) MAX_V1_COMMAND_BYTES else MAX_V2_COMMAND_BYTES
+        if (plain.size > limit) {
+            throw DeviceException(ConnectionError.ProtocolError("Command too large for one SPP frame (${plain.size} > $limit bytes)"))
+        }
         writeMutex.withLock {
+            // close() destroys the keys under this lock, so they cannot vanish mid-encryption.
+            if (closed) throw DeviceException(ConnectionError.GattError(-1, "not connected"))
             val frame = when (version) {
                 1 -> {
                     if (isAuth) {
@@ -159,23 +174,54 @@ class XiaomiSppChannel(
         }
     }
 
-    suspend fun close() {
+    /** Safe to call from a cancelled coroutine: the cleanup itself is not cancellable. */
+    suspend fun close() = withContext(NonCancellable) {
+        closed = true
         reader?.cancel()
-        encryptionActive = false
-        keys?.destroy()
-        keys = null
+        // Closing the link first unblocks a write in progress, which releases [writeMutex].
         runCatching { link.close() }
+        writeMutex.withLock {
+            encryptionActive = false
+            keys?.destroy()
+            keys = null
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
+
+    /**
+     * The reader must never die from bad input: an exception escaping it would reach the thread's
+     * uncaught-exception handler and kill the app (audit H1). Each packet is handled in isolation;
+     * if the link's stream itself fails, the link is closed so the device sees a link loss.
+     */
+    private suspend fun readLoop() {
+        try {
+            link.incoming.collect { onBytes(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            internal("SPP reader stopped (${e.javaClass.simpleName})", error = true)
+            runCatching { link.close() }
+        }
+    }
 
     private suspend fun onBytes(bytes: ByteArray) {
         // The device only speaks v2 after our session-config request, which is sent after the v1
         // version reply has switched [version], so a single deframer is active at any time.
         if (version == 2) {
-            v2Deframer.feed(bytes).forEach { handleV2(it) }
+            v2Deframer.feed(bytes).forEach { p -> guarded("v2 packet type ${p.type}") { handleV2(p) } }
         } else {
-            v1Deframer.feed(bytes).forEach { handleV1(it) }
+            v1Deframer.feed(bytes).forEach { p -> guarded("v1 packet channel ${p.channel}") { handleV1(p) } }
+        }
+    }
+
+    private suspend inline fun guarded(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            internal("Dropped malformed $what (${e.javaClass.simpleName})", error = true)
         }
     }
 
@@ -218,8 +264,10 @@ class XiaomiSppChannel(
                 if (cfg != null) sessionReply.complete(cfg)
             }
             SppV2.TYPE_DATA -> {
-                val data = SppV2.DataPayload.decode(p.payload)
-                // Gadgetbridge acknowledges every data packet with its sequence number.
+                // Gadgetbridge handles the packet first, catching any error, and then acknowledges it
+                // with its sequence number (XiaomiSppProtocolV2.java:106-114). Packets with a bad
+                // checksum never get here (the deframer drops them), so they are not acknowledged.
+                guarded("v2 data packet ${p.sequence}") { handleV2Data(p) }
                 try {
                     writeMutex.withLock { writeLocked("ack ${p.sequence}", SppV2.encode(SppV2.Packet(SppV2.TYPE_ACK, p.sequence, ByteArray(0))), Sensitivity.PUBLIC) }
                 } catch (e: CancellationException) {
@@ -229,20 +277,23 @@ class XiaomiSppChannel(
                     // the reader (an uncaught exception there would crash the app).
                     internal("Could not acknowledge v2 packet ${p.sequence}: ${e.javaClass.simpleName}", error = true)
                 }
-                if (data == null) return
-                val plain = if (data.opCode == SppV2.OPCODE_ENCRYPTED) {
-                    val k = keys ?: run { internal("Encrypted v2 packet before key exchange; dropped", error = true); return }
-                    XiaomiCrypto.aesCtrKeyAsIv(k.decryptionKey, data.data)
-                } else {
-                    data.data
-                }
-                when (data.channel) {
-                    SppV2.CHANNEL_PROTOBUF -> emitCommand(plain)
-                    SppV2.CHANNEL_ACTIVITY -> emitActivity(plain)
-                    else -> internal("Ignoring v2 data on channel ${data.channel}")
-                }
             }
             else -> internal("Ignoring v2 packet type ${p.type}")
+        }
+    }
+
+    private suspend fun handleV2Data(p: SppV2.Packet) {
+        val data = SppV2.DataPayload.decode(p.payload) ?: run { internal("v2 data packet ${p.sequence} too short", error = true); return }
+        val plain = if (data.opCode == SppV2.OPCODE_ENCRYPTED) {
+            val k = keys ?: run { internal("Encrypted v2 packet before key exchange; dropped", error = true); return }
+            XiaomiCrypto.aesCtrKeyAsIv(k.decryptionKey, data.data)
+        } else {
+            data.data
+        }
+        when (data.channel) {
+            SppV2.CHANNEL_PROTOBUF -> emitCommand(plain)
+            SppV2.CHANNEL_ACTIVITY -> emitActivity(plain)
+            else -> internal("Ignoring v2 data on channel ${data.channel}")
         }
     }
 
@@ -268,6 +319,10 @@ class XiaomiSppChannel(
         } catch (e: ProtocolFormatException) {
             internal("Undecodable command (${plain.size} bytes): ${e.message}", error = true)
             return
+        } catch (e: Exception) {
+            // Any other parser failure is also bad input from the watch, not a reason to crash.
+            internal("Undecodable command (${plain.size} bytes): ${e.javaClass.simpleName}", error = true)
+            return
         }
         log.log(ProtocolEvent(clock(), link.address, Direction.RX, "cmd ${cmd.type},${cmd.subtype}", cmd.toString(), plain.size,
             if (cmd.type == CommandType.AUTH) Sensitivity.SECRET else Sensitivity.PERSONAL, plain))
@@ -289,4 +344,12 @@ class XiaomiSppChannel(
 
     private fun internal(summary: String, error: Boolean = false) =
         log.log(ProtocolEvent(clock(), link.address, Direction.INTERNAL, "spp", summary, isError = error, sensitivity = Sensitivity.PUBLIC))
+
+    companion object {
+        /** v1 length field = payload + 3 in a u16; the encrypted payload adds a 2-byte counter and a 4-byte tag. */
+        const val MAX_V1_COMMAND_BYTES = 0xFFFF - 3 - 2 - XiaomiCrypto.CCM_TAG_LENGTH
+
+        /** v2 length field = data payload (channel + opcode + command) in a u16; AES-CTR adds nothing. */
+        const val MAX_V2_COMMAND_BYTES = 0xFFFF - 2
+    }
 }

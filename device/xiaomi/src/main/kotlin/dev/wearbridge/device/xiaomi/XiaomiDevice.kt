@@ -42,7 +42,9 @@ import dev.wearbridge.device.xiaomi.proto.CommandType
 import dev.wearbridge.device.xiaomi.proto.XiaomiCommand
 import dev.wearbridge.device.xiaomi.proto.XiaomiMessages
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -90,7 +92,13 @@ class XiaomiDevice(
     private val responseTimeoutMs: Long = 10_000,
     private val random: SecureRandom = SecureRandom(),
 ) : WearableDevice {
-    private val scope = CoroutineScope(context + SupervisorJob())
+    /**
+     * Last line of defence (audit H1): an exception escaping a device coroutine must not reach the
+     * thread's uncaught-exception handler, which would kill the app. It is logged without detail and
+     * the connection is failed. Malformed input is normally caught earlier, per packet and command.
+     */
+    private val crashGuard = CoroutineExceptionHandler { _, e -> onUnexpectedFailure(e) }
+    private val scope = CoroutineScope(context + SupervisorJob() + crashGuard)
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     override val connectionState: StateFlow<ConnectionState> = _state.asStateFlow()
     private val _info = MutableStateFlow<DeviceInfo?>(null)
@@ -144,15 +152,19 @@ class XiaomiDevice(
         if (model.supportLevel == SupportLevel.DETECTION_ONLY) {
             fail(ConnectionError.Unsupported(model.notes))
         }
+        // The key copy is zeroed on every path, including failures and cancellation (audit L3).
+        var authKey: ByteArray? = null
         try {
             _state.value = ConnectionState.Connecting
-            val authKey = deps.secrets.secret(address, AUTH_KEY_SECRET) ?: fail(ConnectionError.AuthKeyMissing())
-            if (authKey.size != XiaomiCrypto.AUTH_KEY_LENGTH) fail(ConnectionError.AuthKeyMissing("Stored key has wrong length"))
+            val key = deps.secrets.secret(address, AUTH_KEY_SECRET) ?: fail(ConnectionError.AuthKeyMissing())
+            authKey = key
+            if (key.size != XiaomiCrypto.AUTH_KEY_LENGTH) fail(ConnectionError.AuthKeyMissing("Stored key has wrong length"))
 
             val ch = XiaomiSppChannel(deps.links.stream(address), scope, deps.log, deps.clock,
                 verifyMac = model.id !in XiaomiModels.skipMacCheck)
             channel = ch
-            dispatcher = scope.launch {
+            // UNDISPATCHED: subscribed before open() returns, so no early reply is missed (audit L15).
+            dispatcher = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 ch.inbound.collect {
                     when (it) {
                         is XiaomiInbound.Command -> dispatch(it.command)
@@ -163,8 +175,8 @@ class XiaomiDevice(
             ch.open()
 
             _state.value = ConnectionState.Authenticating
-            authenticate(ch, authKey)
-            authKey.fill(0)
+            authenticate(ch, key)
+            key.fill(0)
 
             _state.value = ConnectionState.Initializing
             initialize()
@@ -188,6 +200,8 @@ class XiaomiDevice(
             val err = ConnectionError.ProtocolError("${e.javaClass.simpleName}: ${e.message}")
             _state.value = ConnectionState.Failed(err)
             throw DeviceException(err, e)
+        } finally {
+            authKey?.fill(0)
         }
     }
 
@@ -197,7 +211,7 @@ class XiaomiDevice(
     }
 
     /** Releases the device permanently (also cancels its coroutines). */
-    suspend fun dispose() {
+    override suspend fun dispose() {
         disconnect()
         scope.cancel()
     }
@@ -275,16 +289,38 @@ class XiaomiDevice(
     private suspend fun request(cmd: XiaomiCommand, description: String, replyKey: Pair<Int, Int> = cmd.key): XiaomiCommand =
         pending.await(replyKey, responseTimeoutMs) { send(cmd, description) }
 
+    /**
+     * A command whose nested messages are malformed is dropped (logged without content) instead of
+     * failing the dispatcher (audit H1). A waiting request still gets the reply: its own parser then
+     * fails and the request reports a protocol error.
+     */
     private suspend fun dispatch(cmd: XiaomiCommand) {
-        // State updates are applied whether or not someone is waiting for the reply.
+        guarded(cmd) { updateState(cmd) }
+        if (pending.complete(cmd.key, cmd)) return
+        guarded(cmd) { handleUnsolicited(cmd) }
+    }
+
+    private suspend inline fun guarded(cmd: XiaomiCommand, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            internal("Dropped malformed command ${cmd.type},${cmd.subtype} (${e.javaClass.simpleName})", error = true)
+        }
+    }
+
+    /** State updates are applied whether or not someone is waiting for the reply. */
+    private fun updateState(cmd: XiaomiCommand) {
         when (cmd.key) {
             CommandType.SYSTEM to XiaomiMessages.System.CMD_BATTERY ->
                 XiaomiMessages.System.parseBattery(cmd)?.let { _battery.value = it }
             CommandType.SYSTEM to XiaomiMessages.System.CMD_DEVICE_INFO ->
                 XiaomiMessages.System.parseDeviceInfo(cmd)?.let { _info.value = it }
         }
-        if (pending.complete(cmd.key, cmd)) return
+    }
 
+    private suspend fun handleUnsolicited(cmd: XiaomiCommand) {
         when (cmd.key) {
             CommandType.SYSTEM to XiaomiMessages.System.CMD_FIND_PHONE ->
                 XiaomiMessages.System.parseFindPhone(cmd)?.let { _events.emit(DeviceEvent.FindPhone(it)) }
@@ -296,7 +332,7 @@ class XiaomiDevice(
                 _events.emit(DeviceEvent.CallAction(DeviceEvent.CallAction.Action.IGNORE))
             CommandType.MUSIC to XiaomiMessages.Music.CMD_MUSIC_GET -> _events.emit(DeviceEvent.MusicStateRequested)
             CommandType.MUSIC to XiaomiMessages.Music.CMD_MUSIC_BUTTON ->
-                XiaomiMessages.Music.parseButton(cmd)?.let { _events.emit(DeviceEvent.MusicControl(it)) }
+                XiaomiMessages.Music.parseButton(cmd)?.let { _events.emit(it) }
             CommandType.HEALTH to XiaomiMessages.Health.CMD_REALTIME_STATS_EVENT ->
                 XiaomiMessages.Health.parseRealtime(cmd)?.let { s ->
                     s.heartRate?.takeIf { it in 25..250 }?.let { _events.emit(DeviceEvent.RealtimeHeartRate(it)) }
@@ -305,6 +341,18 @@ class XiaomiDevice(
             CommandType.SYSTEM to XiaomiMessages.System.CMD_BATTERY,
             CommandType.SYSTEM to XiaomiMessages.System.CMD_DEVICE_INFO -> Unit
             else -> internal("Unhandled command ${cmd.type},${cmd.subtype}")
+        }
+    }
+
+    private fun onUnexpectedFailure(e: Throwable) {
+        internal("Unexpected error in device coroutine (${e.javaClass.simpleName}); connection closed", error = true)
+        scope.launch {
+            lifecycle.withLock {
+                if (_state.value == ConnectionState.Ready) {
+                    teardown()
+                    _state.value = ConnectionState.Failed(ConnectionError.ProtocolError("Internal error (${e.javaClass.simpleName})"))
+                }
+            }
         }
     }
 

@@ -128,6 +128,11 @@ class SimulatedXiaomiWatch(
         _state.value = LinkState.DISCONNECTED
     }
 
+    /** Robustness-test hook: the phone's read stream fails with an I/O error; the link state is unchanged. */
+    fun failIncoming() {
+        out.close(java.io.IOException("simulated read failure"))
+    }
+
     private fun resetSession() {
         phaseV2 = false
         authenticated = false
@@ -220,10 +225,23 @@ class SimulatedXiaomiWatch(
         lock.withLock { sendCommandLocked(cmd) }
     }
 
-    private suspend fun sendCommandLocked(cmd: XiaomiCommand) {
-        val plain = cmd.encode()
-        val isAuth = cmd.type == CommandType.AUTH
-        val frame = if (phaseV2) {
+    /**
+     * Robustness-test hook: sends [plain] as if it were an encoded command, correctly framed and
+     * encrypted but not validated, so the phone's handling of malformed protobuf can be exercised.
+     */
+    suspend fun sendRawCommand(plain: ByteArray) {
+        check(authenticated) { "Watch not authenticated" }
+        lock.withLock { emit(frameFor(plain, isAuth = false)) }
+    }
+
+    /** Robustness-test hook: writes [bytes] to the phone as they are, with no framing. */
+    suspend fun sendRawBytes(bytes: ByteArray) = out.send(bytes)
+
+    private suspend fun sendCommandLocked(cmd: XiaomiCommand) =
+        emit(frameFor(cmd.encode(), isAuth = cmd.type == CommandType.AUTH))
+
+    private fun frameFor(plain: ByteArray, isAuth: Boolean): ByteArray {
+        return if (phaseV2) {
             val data = if (isAuth) {
                 SppV2.DataPayload(SppV2.CHANNEL_PROTOBUF, SppV2.OPCODE_PLAINTEXT, plain)
             } else {
@@ -237,7 +255,6 @@ class SimulatedXiaomiWatch(
             val ct = AesCcm(k.decryptionKey, 4).encrypt(XiaomiCrypto.ccmNonce(k.decryptionNonce, 0), plain)
             SppV1.encode(SppV1.Packet(SppV1.CHANNEL_PROTO_RX, opCode = SppV1.OPCODE_SEND, frameSerial = 0, dataType = SppV1.DATA_TYPE_ENCRYPTED, payload = ct))
         }
-        emit(frame)
     }
 
     private suspend fun emit(bytes: ByteArray) {

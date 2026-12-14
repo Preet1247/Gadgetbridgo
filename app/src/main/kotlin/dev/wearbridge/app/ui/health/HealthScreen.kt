@@ -1,5 +1,6 @@
 package dev.wearbridge.app.ui.health
 
+import dev.wearbridge.app.devices.DemoWatch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -67,7 +68,7 @@ class HealthViewModel(c: AppContainer) : ViewModel() {
         }
     }
 
-    private val steps = c.database.health().observeDailyStepTotals(firstDay.toEpochDay()).map { totals ->
+    private val steps = c.database.health().observeDailyStepTotals(firstDay.toEpochDay(), DemoWatch.ADDRESS).map { totals ->
         val byDay = totals.associate { it.epochDay to it.steps }
         (0L..6L).map { i -> firstDay.plusDays(i).let { d -> d to (byDay[d.toEpochDay()] ?: 0) } }
     }

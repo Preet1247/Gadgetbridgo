@@ -55,12 +55,15 @@ class ByteWriter(initialCapacity: Int = 32) {
     }
 
     fun u8(v: Int) = apply { ensure(1); buf[size++] = v.toByte() }
-    fun u16le(v: Int) = apply { u8(v and 0xFF); u8((v ushr 8) and 0xFF) }
-    fun u16be(v: Int) = apply { u8((v ushr 8) and 0xFF); u8(v and 0xFF) }
+    /** Rejects values that do not fit: silently masking a length field corrupts the frame (audit M4). */
+    fun u16le(v: Int) = apply { requireU16(v); u8(v and 0xFF); u8((v ushr 8) and 0xFF) }
+    fun u16be(v: Int) = apply { requireU16(v); u8((v ushr 8) and 0xFF); u8(v and 0xFF) }
     fun u32le(v: Long) = apply { for (i in 0 until 4) u8(((v ushr (8 * i)) and 0xFF).toInt()) }
     fun u32be(v: Long) = apply { for (i in 3 downTo 0) u8(((v ushr (8 * i)) and 0xFF).toInt()) }
     fun bytes(b: ByteArray) = apply { ensure(b.size); b.copyInto(buf, size); size += b.size }
     fun toByteArray(): ByteArray = buf.copyOf(size)
+
+    private fun requireU16(v: Int) = require(v in 0..0xFFFF) { "Value $v does not fit in 16 bits" }
 }
 
 class ProtocolFormatException(message: String, cause: Throwable? = null) : Exception(message, cause)

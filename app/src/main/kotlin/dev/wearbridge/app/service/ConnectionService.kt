@@ -42,6 +42,9 @@ class ConnectionService : Service() {
             }
             return START_NOT_STICKY
         }
+        // A null intent is Android restarting this sticky service after killing the process: a
+        // connection was wanted before, so the saved devices are connected again.
+        val restarting = if (intent == null) container.deviceManager.connectSaved() else null
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
         try {
             ServiceCompat.startForeground(this, AppNotifications.ID_CONNECTION, build(container.deviceManager.devices.value), type)
@@ -57,6 +60,8 @@ class ConnectionService : Service() {
             }
         }
         scope.launch {
+            // After a restart, keepAlive is false until the saved devices' loops have started.
+            restarting?.join()
             container.deviceManager.keepAlive.first { !it }
             stopSelf()
         }

@@ -54,9 +54,10 @@ class DataExporter(private val db: WearBridgeDatabase) {
             w.endArray()
 
             w.name("heartRate").beginArray()
-            var offset = 0
+            var afterAddress = ""
+            var afterTime = Long.MIN_VALUE
             while (true) {
-                val page = db.health().heartRatePage(PAGE, offset)
+                val page = db.health().heartRatePage(afterAddress, afterTime, PAGE)
                 page.forEach { s ->
                     w.beginObject()
                     w.name("address").value(s.address)
@@ -66,7 +67,8 @@ class DataExporter(private val db: WearBridgeDatabase) {
                 }
                 hr += page.size
                 if (page.size < PAGE) break
-                offset += PAGE
+                afterAddress = page.last().address
+                afterTime = page.last().timestampEpochSec
             }
             w.endArray()
 
@@ -82,9 +84,10 @@ class DataExporter(private val db: WearBridgeDatabase) {
             w.endArray()
 
             w.name("activity").beginArray()
-            offset = 0
+            afterAddress = ""
+            afterTime = Long.MIN_VALUE
             while (true) {
-                val page = db.health().activityPage(PAGE, offset)
+                val page = db.health().activityPage(afterAddress, afterTime, PAGE)
                 page.forEach { s ->
                     w.beginObject()
                     w.name("address").value(s.address)
@@ -97,7 +100,8 @@ class DataExporter(private val db: WearBridgeDatabase) {
                 }
                 activity += page.size
                 if (page.size < PAGE) break
-                offset += PAGE
+                afterAddress = page.last().address
+                afterTime = page.last().timestampEpochSec
             }
             w.endArray()
 

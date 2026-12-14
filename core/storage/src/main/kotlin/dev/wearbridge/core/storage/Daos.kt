@@ -70,9 +70,19 @@ abstract class HealthDao {
         }
     }
 
-    /** Sum over all devices of each day's steps, for days >= [fromEpochDay]. */
-    @Query("SELECT epochDay, SUM(steps) AS steps FROM daily_steps WHERE epochDay >= :fromEpochDay GROUP BY epochDay ORDER BY epochDay")
-    abstract fun observeDailyStepTotals(fromEpochDay: Long): Flow<List<DayTotal>>
+    /**
+     * Each day's steps, for days >= [fromEpochDay]. Every device reports its own count of the same
+     * person's steps, so the highest one is taken, not the sum (two bands worn on one day are not
+     * double-counted). Rows of [simulatedAddress] (the demo watch) count only on days without real
+     * data, so made-up steps never inflate a real total.
+     */
+    @Query(
+        "SELECT epochDay, MAX(steps) AS steps FROM daily_steps AS d WHERE epochDay >= :fromEpochDay " +
+            "AND (address != :simulatedAddress COLLATE NOCASE OR NOT EXISTS (SELECT 1 FROM daily_steps AS r " +
+            "WHERE r.epochDay = d.epochDay AND r.address != :simulatedAddress COLLATE NOCASE)) " +
+            "GROUP BY epochDay ORDER BY epochDay",
+    )
+    abstract fun observeDailyStepTotals(fromEpochDay: Long, simulatedAddress: String): Flow<List<DayTotal>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertActivity(samples: List<ActivitySampleEntity>)
@@ -128,14 +138,26 @@ abstract class HealthDao {
     @Query("SELECT COUNT(*) FROM sleep_spans")
     abstract suspend fun sleepCount(): Int
 
-    @Query("SELECT * FROM heart_rate ORDER BY timestampEpochSec LIMIT :limit OFFSET :offset")
-    abstract suspend fun heartRatePage(limit: Int, offset: Int): List<HeartRateEntity>
+    /**
+     * Export paging by primary key (keyset, not OFFSET): rows inserted or deleted while an export runs
+     * cannot shift later pages, so no row is written twice or skipped (audit L19). Start with
+     * address "" and [Long.MIN_VALUE]; continue from the last row of the previous page.
+     */
+    @Query(
+        "SELECT * FROM heart_rate WHERE address > :afterAddress OR (address = :afterAddress AND timestampEpochSec > :afterEpochSec) " +
+            "ORDER BY address, timestampEpochSec LIMIT :limit",
+    )
+    abstract suspend fun heartRatePage(afterAddress: String, afterEpochSec: Long, limit: Int): List<HeartRateEntity>
 
     @Query("SELECT * FROM daily_steps ORDER BY epochDay")
     abstract suspend fun allDailySteps(): List<DailyStepsEntity>
 
-    @Query("SELECT * FROM activity_samples ORDER BY timestampEpochSec LIMIT :limit OFFSET :offset")
-    abstract suspend fun activityPage(limit: Int, offset: Int): List<ActivitySampleEntity>
+    /** Same keyset paging as [heartRatePage]. */
+    @Query(
+        "SELECT * FROM activity_samples WHERE address > :afterAddress OR (address = :afterAddress AND timestampEpochSec > :afterEpochSec) " +
+            "ORDER BY address, timestampEpochSec LIMIT :limit",
+    )
+    abstract suspend fun activityPage(afterAddress: String, afterEpochSec: Long, limit: Int): List<ActivitySampleEntity>
 
     @Query("SELECT * FROM sleep_spans ORDER BY startEpochSec")
     abstract suspend fun allSleep(): List<SleepSpanEntity>

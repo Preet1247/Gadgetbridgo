@@ -44,8 +44,6 @@ class MediaBridge(private val context: Context, private val listenerComponent: C
         val c = activeController() ?: return null
         val state = c.playbackState
         val meta = c.metadata
-        val max = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0
-        val vol = audio?.getStreamVolume(AudioManager.STREAM_MUSIC)
         return MusicState(
             playing = state?.state == PlaybackState.STATE_PLAYING,
             title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE),
@@ -53,8 +51,26 @@ class MediaBridge(private val context: Context, private val listenerComponent: C
             album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM),
             positionMs = state?.position?.takeIf { it >= 0 },
             durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 },
-            volumePercent = if (max > 0 && vol != null) vol * 100 / max else null,
+            volumePercent = phoneVolumePercent(),
         )
+    }
+
+    /** Media volume in percent, rounded as Gadgetbridge does (MediaManager.getPhoneVolume). */
+    private fun phoneVolumePercent(): Int? {
+        val a = audio ?: return null
+        val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return null
+        return Math.round(100f * a.getStreamVolume(AudioManager.STREAM_MUSIC) / max)
+    }
+
+    /**
+     * The wearable asked for [requestedPercent]. As in Gadgetbridge (XiaomiMusicService), the phone
+     * steps its media volume once, up if the request is above the current volume, else down.
+     */
+    fun requestVolume(requestedPercent: Int) {
+        val current = phoneVolumePercent() ?: return
+        val direction = if (requestedPercent > current) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+        audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
     }
 
     /** Executes a wearable music button. Returns false if no media app is active. */

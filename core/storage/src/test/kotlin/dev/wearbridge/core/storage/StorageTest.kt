@@ -30,8 +30,13 @@ class StorageTest {
         db.health().recordDailySteps(a, 20_000, 800, 3)
         db.health().recordDailySteps(b, 20_000, 100, 4)
         assertEquals(800, db.health().dailySteps(a, 20_000)?.steps)
-        val totals = db.health().observeDailyStepTotals(0).first()
-        assertEquals(listOf(DayTotal(20_000, 900)), totals)
+        // Two devices on one day: the highest count, not the sum.
+        assertEquals(listOf(DayTotal(20_000, 800)), db.health().observeDailyStepTotals(0, "").first())
+        // Simulated rows count only on days without real data.
+        val demo = "02:00:57:42:00:01"
+        db.health().recordDailySteps(demo, 20_000, 5_000, 5)
+        db.health().recordDailySteps(demo, 20_001, 4_000, 6)
+        assertEquals(listOf(DayTotal(20_000, 800), DayTotal(20_001, 4_000)), db.health().observeDailyStepTotals(0, demo).first())
     }
 
     @Test

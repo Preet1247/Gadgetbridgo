@@ -81,6 +81,11 @@ class PhoneIntegration(
                 delay(300)
                 pushMusicState()
             }
+            is DeviceEvent.MusicVolume -> {
+                media.requestVolume(e.requestedPercent)
+                delay(300)
+                pushMusicState()
+            }
             DeviceEvent.MusicStateRequested -> pushMusicState()
             is DeviceEvent.NotificationDismissed ->
                 WearBridgeNotificationListener.instance?.dismissFromWearable(e.notificationId)

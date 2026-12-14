@@ -17,6 +17,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as WearBridgeApp).container
+        // The user opened the app: saved devices with auto-connect on may now be connected.
+        container.deviceManager.connectSaved()
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
             val dark = when (settings.themeMode) {

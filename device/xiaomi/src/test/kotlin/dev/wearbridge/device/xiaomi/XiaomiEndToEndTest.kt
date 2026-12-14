@@ -222,7 +222,7 @@ class XiaomiEndToEndTest {
             listOf(
                 DeviceEvent.FindPhone(true),
                 DeviceEvent.MusicControl(MusicAction.NEXT),
-                DeviceEvent.MusicControl(MusicAction.VOLUME_UP),
+                DeviceEvent.MusicVolume(100),
                 DeviceEvent.NotificationDismissed(9),
                 DeviceEvent.CallAction(DeviceEvent.CallAction.Action.REJECT),
                 DeviceEvent.RealtimeHeartRate(72),
