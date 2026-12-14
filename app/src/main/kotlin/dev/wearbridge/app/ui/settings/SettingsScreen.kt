@@ -71,6 +71,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun setDynamicColor(v: Boolean) = viewModelScope.launch { c.settings.setDynamicColor(v) }
     fun setAutoReconnect(v: Boolean) = viewModelScope.launch { c.settings.setAutoReconnect(v) }
     fun setDebug(v: Boolean) = viewModelScope.launch { c.settings.setProtocolDebug(v) }
+    fun setKeepUnimportedActivityFiles(v: Boolean) = viewModelScope.launch { c.settings.setKeepUnimportedActivityFiles(v) }
 
     fun setReconnectOnBoot(v: Boolean) = viewModelScope.launch {
         c.settings.setReconnectOnBoot(v)
@@ -189,6 +190,11 @@ fun SettingsScreen(padding: PaddingValues, onOpen: (Screen) -> Unit) {
                             }
                         }
                     },
+                )
+                SwitchListItem(
+                    headline = "Keep unreadable activity files on the watch",
+                    supporting = "Files WearBridge cannot read yet (such as workouts) stay on the watch and are downloaded again at each sync. Off: the watch may delete them, as with Gadgetbridge",
+                    checked = s.keepUnimportedActivityFiles, onCheckedChange = vm::setKeepUnimportedActivityFiles,
                 )
                 ListItem(
                     headlineContent = { Text("Export data") },

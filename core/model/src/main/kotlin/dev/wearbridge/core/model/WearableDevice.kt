@@ -110,10 +110,15 @@ interface ActivitySyncFeature : DeviceFeature {
      * [onFile] receives each file's data as soon as it is parsed and *before* the wearable is told it
      * may delete the file: persist there. If [onFile] throws, that file is not acknowledged and the
      * sync fails with the same exception.
+     *
+     * [keepUnimportedFiles]: files received intact that WearBridge cannot import (unknown type or
+     * version, or a parse failure) are not acknowledged, so the wearable keeps them and offers them
+     * again on the next sync. Off, they are acknowledged as the reference implementation does.
      */
     suspend fun syncActivity(
         onProgress: (ActivitySyncProgress) -> Unit = {},
         onFile: suspend (ActivityData) -> Unit = {},
+        keepUnimportedFiles: Boolean = false,
     ): ActivitySyncResult
 }
 

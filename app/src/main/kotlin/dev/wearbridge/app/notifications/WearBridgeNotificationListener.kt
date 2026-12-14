@@ -1,5 +1,6 @@
 package dev.wearbridge.app.notifications
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.os.Build
 import android.service.notification.NotificationListenerService
@@ -123,6 +124,10 @@ class WearBridgeNotificationListener : NotificationListenerService() {
         val notification = sbn.notification
         val extras = notification.extras
         val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+        // EXTRA_CALL_TYPE became public in API 34, but Notification.CallStyle (API 31) already writes the
+        // same key, "android.callType": checked in the Android 12 framework bytecode (android-all
+        // 12-robolectric-7732740, Notification$CallStyle). Reading a key that is absent is harmless.
+        @SuppressLint("InlinedApi")
         val callType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && extras.containsKey(Notification.EXTRA_CALL_TYPE)) {
             extras.getInt(Notification.EXTRA_CALL_TYPE)
         } else {

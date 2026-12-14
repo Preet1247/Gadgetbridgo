@@ -527,6 +527,7 @@ class XiaomiDevice(
         override suspend fun syncActivity(
             onProgress: (ActivitySyncProgress) -> Unit,
             onFile: suspend (ActivityData) -> Unit,
+            keepUnimportedFiles: Boolean,
         ): ActivitySyncResult = activitySyncLock.withLock {
             requireReady()
             val ch = channel ?: throw DeviceException(ConnectionError.GattError(-1, "not connected"))
@@ -543,7 +544,7 @@ class XiaomiDevice(
             }
             try {
                 XiaomiActivityFetcher(::request, ::send, parts::take, { summary, error -> internal(summary, error) })
-                    .run(onProgress, deliver)
+                    .run(onProgress, deliver, keepUnimportedFiles)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -19,6 +19,7 @@ import dev.wearbridge.core.protocol.driver.DeviceRegistry
 import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.engine.ReconnectPolicy
 import dev.wearbridge.core.storage.DeviceEntity
+import dev.wearbridge.core.protocol.bytes.toHex
 import dev.wearbridge.device.xiaomi.PhoneIdentity
 import dev.wearbridge.device.zeppos.ZeppOsDriver
 import dev.wearbridge.device.zeppos.ZeppOsModels
@@ -102,7 +103,7 @@ class DeviceManagerTest {
         val logged: List<ProtocolEvent>,
     )
 
-    private fun TestScope.fixture(storedKey: ByteArray? = key, watchKey: ByteArray = key): Fixture {
+    private fun TestScope.fixture(storedKey: ByteArray? = key, watchKey: ByteArray = key, keepUnimported: Boolean = false): Fixture {
         val watch = SimulatedXiaomiWatch(address, watchKey, sppVersion = 2, random = Random(7))
         val dispatcher = StandardTestDispatcher(testScheduler)
         val store = FakeStore()
@@ -124,6 +125,7 @@ class DeviceManagerTest {
             store = store,
             autoReconnect = { auto.value },
             adapterState = adapter,
+            keepUnimportedActivityFiles = { keepUnimported },
             clock = { 1_750_000_000_000L + testScheduler.currentTime },
             zone = { ZoneId.of("UTC") },
             policy = ReconnectPolicy(initialDelayMs = 1_000, maxDelayMs = 8_000, jitterFraction = 0.0),
@@ -291,6 +293,27 @@ class DeviceManagerTest {
         )
         watch.activityFiles += day.stored()
         watch.activityFiles += night.stored(inToday = false, inPast = true)
+    }
+
+    @Test
+    fun `the keep-unreadable-files setting reaches the driver and the sync status`() = runTest {
+        val f = fixture(keepUnimported = true)
+        f.pair()
+        runCurrent()
+        f.storeActivityFiles()
+        val workout = SimulatedActivityFiles.workoutSummary(1_749_995_000)
+        f.watch.activityFiles += workout.stored()
+
+        val result = f.manager.syncActivity(address)
+        runCurrent()
+
+        assertEquals(2, result.filesImported)
+        assertEquals(1, result.filesKept)
+        assertEquals(2, f.watch.ackedActivityIds.size, "the workout file is not acknowledged")
+        assertTrue(workout.id.toHex() !in f.watch.ackedActivityIds)
+        val status = assertIs<ActivitySyncStatus.Done>(f.manager.activitySync.value[address])
+        assertEquals(1, status.filesUnsupported)
+        assertEquals(1, status.filesKept)
     }
 
     @Test

@@ -333,6 +333,12 @@ order (ack, then the next request); only the delay before the ack differs. Wheth
 cares about that delay is UNKNOWN until a hardware test. Acknowledging
 unparsed files keeps Gadgetbridge's behaviour until a hardware test shows what the watch does with
 files that are never acknowledged (KNOWN_LIMITATIONS F1).
+**Amended 2026-12-14:** the default is unchanged, but the user can opt in to keeping files that
+are not imported (Settings, "Keep unreadable activity files on the watch"). The option goes through
+`ActivitySyncFeature.syncActivity(keepUnimportedFiles)`, so it stays a per-call parameter for any
+driver and not Xiaomi-specific state. Unlike Gadgetbridge's "keep activity data on device", imported
+files are still acknowledged: their data is safely stored, and keeping them would only make every
+sync download them again.
 
 ### ADR-013 Zepp OS key exchange implemented in Kotlin
 **Decision:** the B-163 elliptic-curve arithmetic for Zepp OS authentication is written in

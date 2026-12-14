@@ -32,6 +32,11 @@ data class AppSettings(
     val protocolDebug: Boolean = false,
     /** 0 = keep forever. */
     val retentionDays: Int = 0,
+    /**
+     * Leave activity files WearBridge cannot import on the wearable instead of letting it delete
+     * them. Off by default, as in Gadgetbridge.
+     */
+    val keepUnimportedActivityFiles: Boolean = false,
     val onboardingDone: Boolean = false,
 )
 
@@ -51,6 +56,7 @@ class SettingsStore(context: Context) {
         val boot = booleanPreferencesKey("reconnect_on_boot")
         val debug = booleanPreferencesKey("protocol_debug")
         val retention = intPreferencesKey("retention_days")
+        val keepUnimported = booleanPreferencesKey("keep_unimported_activity_files")
         val onboarding = booleanPreferencesKey("onboarding_done")
     }
 
@@ -69,6 +75,7 @@ class SettingsStore(context: Context) {
                 reconnectOnBoot = p[Keys.boot] ?: d.reconnectOnBoot,
                 protocolDebug = p[Keys.debug] ?: d.protocolDebug,
                 retentionDays = p[Keys.retention] ?: d.retentionDays,
+                keepUnimportedActivityFiles = p[Keys.keepUnimported] ?: d.keepUnimportedActivityFiles,
                 onboardingDone = p[Keys.onboarding] ?: d.onboardingDone,
             )
         }
@@ -85,6 +92,7 @@ class SettingsStore(context: Context) {
     suspend fun setReconnectOnBoot(enabled: Boolean) = store.edit { it[Keys.boot] = enabled }
     suspend fun setProtocolDebug(enabled: Boolean) = store.edit { it[Keys.debug] = enabled }
     suspend fun setRetentionDays(days: Int) = store.edit { it[Keys.retention] = days.coerceAtLeast(0) }
+    suspend fun setKeepUnimportedActivityFiles(enabled: Boolean) = store.edit { it[Keys.keepUnimported] = enabled }
     suspend fun setOnboardingDone(done: Boolean) = store.edit { it[Keys.onboarding] = done }
 
     suspend fun clear() = store.edit { it.clear() }

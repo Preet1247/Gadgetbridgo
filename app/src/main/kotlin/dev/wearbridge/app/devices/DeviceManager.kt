@@ -84,6 +84,8 @@ sealed interface ActivitySyncStatus {
         val filesImported: Int,
         val filesUnsupported: Int,
         val filesFailed: Int,
+        /** Unsupported or failed files left on the wearable on purpose (setting). */
+        val filesKept: Int = 0,
         val samples: Int,
         val sleepSessions: Int,
         val atEpochMs: Long,
@@ -121,6 +123,8 @@ class DeviceManager(
     private val store: DeviceStore,
     private val autoReconnect: suspend () -> Boolean,
     private val adapterState: Flow<AdapterState>,
+    /** Settings: leave activity files WearBridge cannot import on the wearable. */
+    private val keepUnimportedActivityFiles: suspend () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val policy: ReconnectPolicy = ReconnectPolicy(),
@@ -383,6 +387,7 @@ class DeviceManager(
                 val result = feature.syncActivity(
                     onProgress = { setActivityStatus(address, ActivitySyncStatus.Running(it.filesDone, it.filesTotal)) },
                     onFile = { data -> store.saveActivity(address, data, zone(), clock()) },
+                    keepUnimportedFiles = keepUnimportedActivityFiles(),
                 )
                 store.setLastSync(address, clock())
                 setActivityStatus(
@@ -392,6 +397,7 @@ class DeviceManager(
                         filesImported = result.filesImported,
                         filesUnsupported = result.filesUnsupported,
                         filesFailed = result.filesFailed,
+                        filesKept = result.filesKept,
                         samples = result.data.samples.size,
                         sleepSessions = result.data.sleep.size,
                         atEpochMs = clock(),

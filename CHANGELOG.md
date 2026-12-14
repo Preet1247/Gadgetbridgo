@@ -13,6 +13,12 @@ Versions follow semantic versioning once the first release is tagged.
   its services list. Tested against a new simulated Zepp OS watch only (28 end-to-end tests); not
   hardware-verified; no activity, sleep or workout history (KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9).
 - CI prints the lint report in its log.
+- **Setting "Keep unreadable activity files on the watch"** (Settings › Privacy & data, off by
+  default): Xiaomi activity files WearBridge cannot read yet (workouts, summaries, SpO2 and
+  others) are then left unacknowledged on the watch instead of being acknowledged as Gadgetbridge
+  does, and are downloaded again at each sync. The sync summary says how many were kept.
+- The Room database schema (version 1) is committed (`core/storage/schemas/`), so later schema
+  changes are visible in review and migrations can be tested (audit L20).
 - **Xiaomi over BLE (simulator-tested):** the 9 BLE-only Xiaomi models (Smart Band 8, 8 Active,
   7 Pro, Redmi Smart Band 2 and Pro, Redmi Watch 2 and 2 Lite, Mi Watch Lite, Mi Watch Color Sport)
   can be paired and used with the same features as the SPP models, through a new BLE transport
@@ -99,6 +105,10 @@ Versions follow semantic versioning once the first release is tagged.
   leaving the screen.
 
 ### Fixed
+- The 5 lint warnings from the first lint report: the launcher icon folder no longer has an
+  unnecessary `-v26` qualifier; two warnings were checked and suppressed with the evidence in a
+  comment (call type on Android 12–13, backup rules before Android 12); the SDK 37 warnings are
+  recorded as KNOWN_LIMITATIONS P8.
 - A malformed message from the watch, or a failed acknowledgement write, could crash the app
   (audit H1).
 - A sleep-stages file with a valid checksum but a corrupt bed or wake-up time created a sleep

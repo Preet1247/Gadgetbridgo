@@ -364,8 +364,12 @@ private fun activitySyncSummary(s: ActivitySyncStatus.Done): String = buildStrin
         return@buildString
     }
     append("${s.filesImported} of ${s.filesListed} files imported (${s.samples} minutes, ${s.sleepSessions} sleep sessions)")
-    if (s.filesUnsupported > 0) append(" · ${s.filesUnsupported} in formats WearBridge cannot read yet (not kept)")
+    if (s.filesUnsupported > 0) {
+        append(" · ${s.filesUnsupported} in formats WearBridge cannot read yet")
+        if (s.filesKept == 0) append(" (not kept; see Settings)")
+    }
     if (s.filesFailed > 0) append(" · ${s.filesFailed} failed (see the protocol log)")
+    if (s.filesKept > 0) append(" · ${s.filesKept} left on the wearable for later")
     append(".")
 }
 

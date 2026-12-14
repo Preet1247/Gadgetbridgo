@@ -55,7 +55,9 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | DeviceManager (one loop per device, backoff, Bluetooth-off handling, user-initiated reconnect, persistence, activity sync) | 17 tests against the simulator |
 | Notification bridge without phone/contacts permissions | 8 rule tests |
 | Permission-minimal manifest (9 permissions, no INTERNET) | PERMISSIONS_AUDIT.md; CI guard |
-| Independent audit and fixes | SECURITY_AUDIT.md §5: all high and medium fixed; open: L20 (schema JSON, CI now prints it), I11 (CI action SHAs) |
+| Independent audit and fixes | SECURITY_AUDIT.md §5: all high and medium fixed; L20 fixed (Room schema v1 committed); open: I11 (CI action SHAs) |
+| First lint report reviewed (run 49380661739: 0 errors, 5 warnings) | 3 handled (icon folder renamed; 2 suppressed with evidence), 2 kept (SDK 37, KNOWN_LIMITATIONS P8) |
+| Setting "Keep unreadable activity files on the watch" (Xiaomi) | 1 driver test, 1 DeviceManager test |
 | CI workflow and first Android build | `.github/workflows/android.yml`: green since run 49377986446 (`5592aad`) after two fixes (`core:storage` api dependencies, one lint error) |
 | Documentation set | README, ARCHITECTURE, PERMISSIONS_AUDIT, SECURITY_AUDIT, BLUETOOTH_PROTOCOLS, REVERSE_ENGINEERING_REPORT, DEVICE_COMPATIBILITY, TESTING_REPORT, KNOWN_LIMITATIONS, ROADMAP, CHANGELOG, CLAUDE.md, RELEASE |
 
@@ -63,15 +65,15 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Task | Worker | Notes |
 |---|---|---|
-| Next CI run: read the lint warnings and the Room schema it prints; commit the schema (L20) | Lead | |
+| CI run for the schema, lint and keep-files commit: confirm the committed schema matches what Room generates (no warning) | Lead | *Done: lint warnings reviewed and Room schema committed (L20).* |
 
 ## Pending
 
-1. ~~First AGP build in CI~~ done 2026-12-14; remaining: commit the Room schema (L20), review lint warnings.
+1. ~~First AGP build in CI~~ done 2026-12-14; ~~commit the Room schema (L20), review lint warnings~~ done 2026-12-14. Once CI confirms the committed schema, make a schema difference fail CI instead of warning.
 2. Hardware tests (TESTING_REPORT §5, now including activity sync and the volume key), starting with an SPP Xiaomi model.
 3. Smart Band 10/11/11 Pro confirmation with a real device.
 4. Hardware check of the Xiaomi BLE path: MTU, bonding (BLE-6), the encrypted-set handshake at low MTU (BLE-2), `AndroidGattLink` with `autoConnect = false`.
-5. More activity file types (daily summary, sleep details, manual samples, workouts) and a "keep unparsed files on the watch" setting.
+5. More activity file types (daily summary, sleep details, manual samples, workouts). ~~A "keep unparsed files on the watch" setting~~ done 2026-12-14.
 6. Compose UI tests; battery and performance measurement.
 7. ~~Zepp OS driver~~ done 2026-12-14. Next for Zepp OS: hardware check (ZEPP-3/4/9), then activity and sleep history (ZEPP-1).
 8. Pin CI actions to commit SHAs (I11).
@@ -80,10 +82,10 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 216 / 216 passed (here and in CI) |
-| App unit tests (JVM harness) | 43 / 43 passed |
-| Android unit tests in CI (app + Robolectric storage) | 47 / 47 passed (run 49377986446; before the Zepp OS key test) |
-| Lint, APK assembly, no-INTERNET check (CI) | passed |
+| JVM (`jvmTests`) | 217 / 217 passed (216 in CI so far) |
+| App unit tests (JVM harness) | 44 / 44 passed |
+| Android unit tests in CI (app + Robolectric storage) | 48 / 48 passed (run 49380661739) |
+| Lint, APK assembly, no-INTERNET check (CI) | passed; lint 0 errors, 5 warnings reviewed |
 | Hardware | none |
 
 ## Blockers
@@ -118,3 +120,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Xiaomi BLE transport reviewed and integrated: the 9 BLE-only Xiaomi models are `SIMULATOR_TESTED`. Pairing asks for the user ID on clear-text watches and bonds BLE models first (ADR-014). Doc corrections from the worker's review, checked against GB. |
 | 2026-12-14 | Push access restored; first Android CI builds. Fixed the app compile (`core:storage` api dependencies) and one lint error; run 49377986446 all green: 47 Android unit tests, lint, debug and release APKs, no `INTERNET`. |
 | 2026-12-14 | Zepp OS driver: `ZeppOsDevice` and `ZeppOsChannel`, `SimulatedZeppOsWatch`, 28 end-to-end tests; the 21 Zepp OS models are `SIMULATOR_TESTED` (ADR-015, KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9). JVM 216/216, app 43/43. Doc correction #19 (GB does not request an MTU on a Huami announcement). |
+| 2026-12-14 | CI green for the Zepp OS driver (run 49380661739). First lint report reviewed; Room schema v1 committed (L20). Setting to keep unreadable Xiaomi activity files on the watch. JVM 217/217, app 44/44. |

@@ -41,6 +41,11 @@
         </intent>
     </queries>
 
+    <!--
+      Backup: allowBackup="false" turns off every kind of backup on Android 8-11, so no
+      fullBackupContent file is needed there (lint DataExtractionRules). On Android 12+ the
+      dataExtractionRules file applies: no cloud backup; device-to-device transfer without secrets.
+    -->
     <application
         android:name=".WearBridgeApp"
         android:allowBackup="false"
@@ -51,6 +56,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.WearBridge"
+        tools:ignore="DataExtractionRules"
         tools:targetApi="tiramisu">
 
         <activity

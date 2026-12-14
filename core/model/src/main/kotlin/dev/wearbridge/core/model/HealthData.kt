@@ -71,14 +71,16 @@ data class ActivitySyncResult(
     /** Files received intact and imported into [data]. */
     val filesImported: Int,
     /**
-     * Files received intact whose type or version WearBridge cannot read yet. They were acknowledged
-     * (the wearable may delete them), as the reference implementation does.
+     * Files received intact whose type or version WearBridge cannot read yet. Acknowledged (the
+     * wearable may delete them), as the reference implementation does, unless the sync kept them
+     * ([filesKept]).
      */
     val filesUnsupported: Int,
     /**
-     * Files that timed out or failed the checksum or a size limit (not acknowledged: they stay on the
-     * wearable), plus files received intact that could not be parsed (acknowledged, as the reference
-     * implementation does).
+     * Files that timed out or failed the checksum or a size limit (never acknowledged: they stay on
+     * the wearable), plus files received intact that could not be parsed (acknowledged unless kept).
      */
     val filesFailed: Int,
+    /** Of [filesUnsupported] and [filesFailed], those left unacknowledged on the wearable on purpose. */
+    val filesKept: Int = 0,
 )

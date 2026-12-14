@@ -26,7 +26,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *  4. A file shorter than 13 bytes or with a bad CRC-32 is skipped and NOT acknowledged
  *     (:98-117). Every other file is acknowledged with (8,5) and the id found in the file, including
  *     files without a parser and files whose parsing fails (:126-152; GB's default keeps
- *     `keep_activity_data_on_device` off, XiaomiPreferences.java:90-93).
+ *     `keep_activity_data_on_device` off, XiaomiPreferences.java:90-93). With [run]'s
+ *     `keepUnimported`, WearBridge skips the acknowledgement for the files it did not import only.
  *
  * Deliberate differences, none visible as a different message order on the wire:
  *  - WearBridge waits for the (8,2) answer before fetching; GB starts fetching today's files and
@@ -54,7 +55,16 @@ internal class XiaomiActivityFetcher(
         class Failed(val reason: String) : Received
     }
 
-    suspend fun run(onProgress: (ActivitySyncProgress) -> Unit, onFile: suspend (ActivityData) -> Unit): ActivitySyncResult {
+    /**
+     * @param keepUnimported leave files that are intact but not imported (no parser, or parsing
+     *   failed) unacknowledged, as GB's `keep_activity_data_on_device` does for every file
+     *   (`XiaomiActivityFileFetcher.java:131-135`). Imported files are still acknowledged.
+     */
+    suspend fun run(
+        onProgress: (ActivitySyncProgress) -> Unit,
+        onFile: suspend (ActivityData) -> Unit,
+        keepUnimported: Boolean = false,
+    ): ActivitySyncResult {
         onProgress(ActivitySyncProgress(0, 0))
         val queue = listFiles()
         log("Activity sync: ${queue.size} file(s) to fetch", false)
@@ -64,6 +74,7 @@ internal class XiaomiActivityFetcher(
         var imported = 0
         var unsupported = 0
         var failed = 0
+        var kept = 0
         for ((index, id) in queue.withIndex()) {
             onProgress(ActivitySyncProgress(index, queue.size))
             val label = "file ${index + 1}/${queue.size} (${id.describe()})"
@@ -106,11 +117,16 @@ internal class XiaomiActivityFetcher(
                 }
                 null -> failed++
             }
+            if (parsed !is ParsedActivityFile.Imported && keepUnimported) {
+                kept++
+                log("Activity $label kept on the watch (not acknowledged)", false)
+                continue
+            }
             send(Health.activityFetchAck(bytes.copyOf(XiaomiActivityFileId.SIZE)), "activity file ack")
         }
         onProgress(ActivitySyncProgress(queue.size, queue.size))
-        log("Activity sync done: $imported imported, $unsupported unsupported, $failed failed", failed > 0)
-        return ActivitySyncResult(ActivityData(samples, sleep), queue.size, imported, unsupported, failed)
+        log("Activity sync done: $imported imported, $unsupported unsupported, $failed failed, $kept kept on the watch", failed > 0)
+        return ActivitySyncResult(ActivityData(samples, sleep), queue.size, imported, unsupported, failed, kept)
     }
 
     private suspend fun listFiles(): List<XiaomiActivityFileId> {

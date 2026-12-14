@@ -18,6 +18,7 @@ import dev.wearbridge.core.protocol.bytes.toHex
 import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.testing.simulator.ActivityFault
 import dev.wearbridge.testing.simulator.SimulatedActivityFiles
+import dev.wearbridge.testing.simulator.SimulatedFileBytes
 import dev.wearbridge.testing.simulator.SimulatedLinkFactory
 import dev.wearbridge.testing.simulator.SimulatedXiaomiWatch
 import kotlinx.coroutines.async
@@ -204,6 +205,38 @@ class XiaomiActivitySyncTest {
         assertEquals(1, result.filesUnsupported)
         assertEquals(1, result.filesImported)
         assertEquals(listOf(daily.id.toHex(), workout.id.toHex()), w.ackedActivityIds)
+    }
+
+    @Test
+    fun `with keepUnimportedFiles, unreadable files stay on the watch and are listed again`() = runTest {
+        val w = watch(1)
+        val workout = SimulatedActivityFiles.workoutSummary(dayStart + 3600)
+        // An intact container (good CRC) whose daily-details body is too short to parse.
+        val brokenDailyId = SimulatedActivityFiles.fileId(dayStart + 7200, 4, version = 2, type = 0, subtype = 0, detail = 0)
+        val brokenDaily = SimulatedFileBytes(brokenDailyId, SimulatedActivityFiles.container(brokenDailyId, ByteArray(3)))
+        w.activityFiles += workout.stored()
+        w.activityFiles += daily.stored()
+        w.activityFiles += brokenDaily.stored()
+        val d = newDevice(w)
+        d.connect()
+        val f = d.feature<ActivitySyncFeature>()!!
+        val stored = mutableListOf<String>()
+
+        val first = f.syncActivity(onFile = { stored += it.toString() }, keepUnimportedFiles = true)
+        assertEquals(1, first.filesImported)
+        assertEquals(2, first.filesKept)
+        assertEquals(1, stored.size, "only the imported file reaches the caller")
+        assertEquals(listOf(daily.id.toHex()), w.ackedActivityIds)
+
+        val second = f.syncActivity(keepUnimportedFiles = true)
+        assertEquals(2, second.filesListed, "kept files are offered again at the next sync")
+        assertEquals(0, second.filesImported)
+        assertEquals(2, second.filesKept)
+        assertEquals(listOf(daily.id.toHex()), w.ackedActivityIds)
+
+        val third = f.syncActivity()
+        assertEquals(0, third.filesKept)
+        assertEquals(setOf(daily.id.toHex(), workout.id.toHex(), brokenDailyId.toHex()), w.ackedActivityIds.toSet())
     }
 
     @Test
