@@ -75,6 +75,9 @@ data class XiaomiActivityFileId(
         /** GB: XiaomiActivityFileId.java:195 (ACTIVITY_SLEEP_STAGES). */
         const val SUBTYPE_ACTIVITY_SLEEP_STAGES = 0x03
 
+        /** GB: XiaomiActivityFileId.java:197 (ACTIVITY_SLEEP), read by SleepDetailsParser. */
+        const val SUBTYPE_ACTIVITY_SLEEP = 0x08
+
         const val DETAIL_DETAILS = 0
         const val DETAIL_SUMMARY = 1
         const val DETAIL_GPS_TRACK = 2

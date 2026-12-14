@@ -14,6 +14,11 @@ Versions follow semantic versioning once the first release is tagged.
   hardware-verified; no activity, sleep or workout history (KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9).
 - CI prints the lint report in its log.
 - CI actions are pinned to full commit SHAs, the ones our last green run used (audit I11).
+- **Xiaomi sleep-details files are imported (simulator-tested):** Gadgetbridge's second sleep
+  format (activity subtype 0x08, versions 0–4), which carries the bed and wake-up time and the
+  sleep stages. The heart-rate, SpO2, snore and RR samples in these files are skipped. A night
+  without stages is shown as "asleep, stage unknown". Parser written from the protocol notes with
+  12 tests, a fuzz test and an end-to-end sync test; five deliberate breakages were each caught.
 - **Setting "Keep unreadable activity files on the watch"** (Settings › Privacy & data, off by
   default): Xiaomi activity files WearBridge cannot read yet (workouts, summaries, SpO2 and
   others) are then left unacknowledged on the watch instead of being acknowledged as Gadgetbridge

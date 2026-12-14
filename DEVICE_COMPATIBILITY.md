@@ -108,10 +108,12 @@ a user-supplied pairing key (`BONDING_STYLE_REQUIRE_KEY`, `XiaomiCoordinator.jav
 7. **Sleep and Activity** (simulator-tested, 2026-12-14): a manual "Sync activity" fetches the
    watch's activity files over SPP v1 and v2 (subtypes 8/1, 8/2, 8/3, 8/5 and the activity
    channel; [BLUETOOTH_PROTOCOLS.md A8.4a](BLUETOOTH_PROTOCOLS.md)). Imported: daily details
-   versions 1–4 (per-minute steps and heart rate) and sleep stages version 2 (deep, light, REM,
-   awake). Not imported: daily summaries, sleep details, manual samples (SpO2, stress), workouts
-   and GPS; those files are acknowledged as GB does, so the watch may delete them
-   (KNOWN_LIMITATIONS F1). No automatic or periodic sync (ADR-009). Tests:
+   versions 1–4 (per-minute steps and heart rate), sleep stages version 2 (deep, light, REM,
+   awake) and, since 2026-12-14, sleep details versions 0–4 (bed and wake-up time and stages; not
+   the heart-rate, SpO2, snore and RR samples inside them). Not imported: daily summaries, manual
+   samples (SpO2, stress), workouts and GPS; those files are acknowledged as GB does unless the
+   user turns on "Keep unreadable activity files on the watch" (KNOWN_LIMITATIONS F1). *Superseded:
+   "Not imported: daily summaries, sleep details, …" (until 2026-12-14).* No automatic or periodic sync (ADR-009). Tests:
    `XiaomiActivitySyncTest`, `ActivityParsersTest`, `ActivityFileTransferTest`,
    `XiaomiActivityFileIdTest`; app `DeviceManagerTest` (stored before acknowledged). Over BLE the
    same files arrive on the activity-data characteristic (`XiaomiBleEndToEndTest`).
@@ -143,7 +145,7 @@ feature:
 | Alarms | `alarms can be created, edited, listed and deleted` | v1 + v2 |
 | HR realtime, steps | `watch initiated events…` (HR 72), `features reach the watch…` (enable); app `DeviceManagerTest` `realtime heart rate and steps are persisted` | v1 + v2 |
 | Music | `features reach the watch…` (track info), `watch initiated events…` (next, volume request 100) | v1 + v2 |
-| Activity and sleep history | `XiaomiActivitySyncTest` (daily details + sleep stages, bad CRC not acked, mid-file timeout, link drop, files without a parser, caller storage failure); parsers and transfer in `activity/*Test` | v1 + v2 |
+| Activity and sleep history | `XiaomiActivitySyncTest` (daily details + sleep stages, sleep details, bad CRC not acked, mid-file timeout, link drop, files without a parser, caller storage failure); parsers and transfer in `activity/*Test` | v1 + v2 |
 | Malformed input from the watch | `XiaomiRobustnessTest` (truncated and overflowing commands, 800 random commands, garbage between frames, failing read stream, oversized outgoing command) | v1 + v2 |
 | Find device / find phone | `features reach the watch…` / `watch initiated events…` (start, then phone-found) | v1 / v2 |
 | Link loss, reconnect | `dropped link after ready…`; app `DeviceManagerTest` backoff tests | v2 |

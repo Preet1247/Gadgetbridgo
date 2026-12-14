@@ -187,11 +187,11 @@ class ActivityParsersTest {
     }
 
     @Test
-    fun `only daily details and sleep stages are parsed`() {
+    fun `only daily details, sleep stages and sleep details are parsed`() {
         val unsupported = listOf(
             XiaomiActivityFileId(start, 4, 5, type = 0, subtype = 0, detailType = 1), // daily summary
             XiaomiActivityFileId(start, 4, 2, type = 0, subtype = 6, detailType = 0), // manual samples
-            XiaomiActivityFileId(start, 4, 2, type = 0, subtype = 8, detailType = 0), // sleep details
+            XiaomiActivityFileId(start, 4, 5, type = 0, subtype = 8, detailType = 0), // sleep details v5
             XiaomiActivityFileId(start, 4, 5, type = 1, subtype = 8, detailType = 1), // workout summary
             XiaomiActivityFileId(start, 4, 2, type = 1, subtype = 8, detailType = 2), // GPS track
             XiaomiActivityFileId(start, 4, 5, type = 0, subtype = 0, detailType = 0), // daily details v5

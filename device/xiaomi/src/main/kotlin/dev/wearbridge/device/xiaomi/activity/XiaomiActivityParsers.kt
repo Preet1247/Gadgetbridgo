@@ -16,11 +16,13 @@ sealed interface ParsedActivityFile {
 
 /**
  * Picks the parser for a file id, as GB's XiaomiActivityParser.create does
- * (GB: service/devices/xiaomi/activity/XiaomiActivityParser.java:75-131), restricted to the two
+ * (GB: service/devices/xiaomi/activity/XiaomiActivityParser.java:75-131), restricted to the
  * types WearBridge implements:
  *  - ACTIVITY / ACTIVITY_DAILY (0x00) / DETAILS, versions 1..4 -> [DailyDetailsParser];
- *  - ACTIVITY / ACTIVITY_SLEEP_STAGES (0x03) / DETAILS, version 2 -> [SleepStagesParser].
- * Everything else (daily summary, manual samples, sleep details, workouts, GPS) is [Unsupported].
+ *  - ACTIVITY / ACTIVITY_SLEEP_STAGES (0x03) / DETAILS, version 2 -> [SleepStagesParser];
+ *  - ACTIVITY / ACTIVITY_SLEEP (0x08) / any detail type, versions up to 4 -> [SleepDetailsParser]
+ *    (GB: :113-114 picks it whatever the detail type).
+ * Everything else (daily summary, manual samples, workouts, GPS) is [Unsupported].
  */
 object XiaomiActivityParsers {
     /**
@@ -39,6 +41,11 @@ object XiaomiActivityParsers {
                 val stages = SleepStagesParser.parse(fileId, file)
                     ?: return ParsedActivityFile.Unsupported("sleep stages version ${fileId.version}")
                 ParsedActivityFile.Imported(ActivityData(sleep = listOfNotNull(toSleepSession(stages))))
+            }
+            fileId.type == XiaomiActivityFileId.TYPE_ACTIVITY && fileId.subtype == XiaomiActivityFileId.SUBTYPE_ACTIVITY_SLEEP -> {
+                val details = SleepDetailsParser.parse(fileId, file)
+                    ?: return ParsedActivityFile.Unsupported("sleep details version ${fileId.version}")
+                ParsedActivityFile.Imported(ActivityData(sleep = listOfNotNull(toSleepSession(details))))
             }
             else -> ParsedActivityFile.Unsupported("no parser for ${fileId.describe()}")
         }
@@ -105,6 +112,48 @@ object XiaomiActivityParsers {
         }
         val start = minOf(file.bedTimeEpochSec, spans.firstOrNull()?.startEpochSec ?: file.bedTimeEpochSec)
         val end = maxOf(file.wakeupTimeEpochSec, spans.lastOrNull()?.endEpochSec ?: file.wakeupTimeEpochSec)
+        return SleepSession(start, end, spans)
+    }
+
+    /**
+     * Stage values of the sleep-details file. GB decodes 0 = awake, 1 = light, 2 = deep, 3 = REM,
+     * 4 = not sleeping and anything else = N/A (GB: activity/impl/SleepDetailsParser.java:375-390),
+     * and its sample provider counts only deep, light and REM as sleep
+     * (devices/xiaomi/XiaomiSampleProvider.java:103-113). So 0, 4 and unknown values are not sleep:
+     * [SleepStage.AWAKE], as in [stageOf].
+     */
+    fun detailsStageOf(raw: Int): SleepStage = when (raw) {
+        1 -> SleepStage.LIGHT
+        2 -> SleepStage.DEEP
+        3 -> SleepStage.REM
+        else -> SleepStage.AWAKE
+    }
+
+    /**
+     * Builds a session from a sleep-details file. Each stage entry lasts its own number of minutes,
+     * cut at the next entry and at the end of the stage window (a WearBridge bound, so one corrupt
+     * length cannot add days). Two entries at the same time: the later one wins, as in GB's range
+     * map (XiaomiSampleProvider.java:120-200). A file with no usable stage keeps its bed and wake-up
+     * time and is stored as "asleep, stage unknown"; GB shows such a night as light sleep (:185-189).
+     * Returns null for an impossible time range (zero, wake-up before bed time, or more than
+     * [MAX_BED_TO_WAKE_SEC] after it) and for an empty night.
+     */
+    fun toSleepSession(file: SleepDetailsFile): SleepSession? {
+        val bed = file.bedTimeEpochSec
+        val wake = file.wakeupTimeEpochSec
+        if (bed == 0L || wake < bed || wake - bed > MAX_BED_TO_WAKE_SEC) return null
+        val window = (bed - STAGE_WINDOW_SEC)..(wake + STAGE_WINDOW_SEC)
+        val entries = file.stages
+            .filter { it.startEpochSec in window }
+            .sortedBy { it.startEpochSec }
+            .asReversed().distinctBy { it.startEpochSec }.asReversed()
+        val spans = entries.mapIndexedNotNull { i, e ->
+            val end = minOf(e.startEpochSec + e.minutes * 60L, entries.getOrNull(i + 1)?.startEpochSec ?: Long.MAX_VALUE, window.last)
+            if (end > e.startEpochSec) SleepStageSpan(detailsStageOf(e.rawStage), e.startEpochSec, end) else null
+        }
+        if (spans.isEmpty() && wake == bed) return null
+        val start = minOf(bed, spans.firstOrNull()?.startEpochSec ?: bed)
+        val end = maxOf(wake, spans.lastOrNull()?.endEpochSec ?: wake)
         return SleepSession(start, end, spans)
     }
 }

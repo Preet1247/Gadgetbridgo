@@ -208,6 +208,34 @@ class XiaomiActivitySyncTest {
     }
 
     @Test
+    fun `syncs a sleep details file with heart-rate and SpO2 blocks over both protocol versions`() = runTest {
+        for (version in 1..2) {
+            val w = watch(version)
+            val details = SimulatedActivityFiles.sleepDetails(
+                bedTimeEpochSec = bed, wakeupEpochSec = wake, version = 2,
+                packets = listOf(
+                    SimulatedActivityFiles.sleepSummaryPacket(bed, sleep = 160, wake = 10, light = 80, rem = 30, deep = 60),
+                    SimulatedActivityFiles.sleepStagePacket(bed, listOf(1 to 60, 2 to 60, 3 to 60)),
+                ),
+                hrSamples = 10, spo2Samples = 4, between = byteArrayOf(1, 2, 3),
+            )
+            w.activityFiles += details.stored(inToday = false, inPast = true)
+            val d = newDevice(w)
+            d.connect()
+            val delivered = mutableListOf<ActivityData>()
+            val result = d.feature<ActivitySyncFeature>()!!.syncActivity(onFile = { delivered += it })
+            assertEquals(1, result.filesImported, "v$version")
+            val night = delivered.single().sleep.single()
+            assertEquals(bed, night.startEpochSec)
+            assertEquals(wake, night.endEpochSec)
+            assertEquals(expectedSpans.take(3), night.stages.take(3), "v$version")
+            assertEquals(listOf(details.id.toHex()), w.ackedActivityIds)
+            assertTrue(logged.none { e -> e.summary.contains(bed.toString()) || e.summary.contains(wake.toString()) })
+            d.disconnect()
+        }
+    }
+
+    @Test
     fun `with keepUnimportedFiles, unreadable files stay on the watch and are listed again`() = runTest {
         val w = watch(1)
         val workout = SimulatedActivityFiles.workoutSummary(dayStart + 3600)

@@ -98,6 +98,78 @@ object SimulatedActivityFiles {
         return SimulatedFileBytes(id, container(id, body.toByteArray()))
     }
 
+    /**
+     * A stage packet of a sleep-details file (docs/research/XIAOMI_PROTOCOL.md §5.7):
+     * `FB FA FC FF | 17 | u64 LE time | parity | type | u16 BE length | data`. [declaredLength]
+     * overrides the length field, to build packets that lie about their size.
+     */
+    class SleepPacket(val type: Int, val time: Long, val data: ByteArray, val declaredLength: Int = data.size) {
+        fun encode(): ByteArray = ByteWriter()
+            .bytes(byteArrayOf(0xFB.toByte(), 0xFA.toByte(), 0xFC.toByte(), 0xFF.toByte()))
+            .u8(17)
+            .u32le(time and 0xFFFF_FFFFL).u32le(time ushr 32)
+            .u8(1) // parity, not checked by GB
+            .u8(type)
+            .u16be(declaredLength)
+            .bytes(data)
+            .toByteArray()
+    }
+
+    /** Type 17: big-endian u16 entries, stage in the top 4 bits, minutes in the low 12. */
+    fun sleepStagePacket(startEpochSec: Long, stages: List<Pair<Int, Int>>): SleepPacket {
+        val w = ByteWriter()
+        stages.forEach { (stage, minutes) -> w.u16be((stage shl 12) or minutes) }
+        return SleepPacket(17, startEpochSec, w.toByteArray())
+    }
+
+    /** Type 16: index/wake-count byte, five u16 BE durations (sleep, wake, light, REM, deep), two bytes. */
+    fun sleepSummaryPacket(time: Long, sleep: Int, wake: Int, light: Int, rem: Int, deep: Int): SleepPacket =
+        SleepPacket(16, time, ByteWriter().u8(0x21).u16be(sleep).u16be(wake).u16be(light).u16be(rem).u16be(deep).u8(0x11).u8(3).toByteArray())
+
+    /**
+     * Sleep details (activity, subtype 8). [hrSamples], [spo2Samples] and [snoreSamples] add the
+     * optional blocks (null: block absent, header bit clear). The header bits are 5, 4 and 3, one lower
+     * from version 4, which also adds a sleep-quality byte. Blocks have a first-sample time from
+     * version 2; snore samples are 4 bytes. [between] is put between packets (garbage the scan skips).
+     */
+    fun sleepDetails(
+        bedTimeEpochSec: Long,
+        wakeupEpochSec: Long,
+        version: Int,
+        packets: List<SleepPacket>,
+        detail: Int = 0,
+        hrSamples: Int? = null,
+        spo2Samples: Int? = null,
+        snoreSamples: Int? = null,
+        between: ByteArray = ByteArray(0),
+        awakeFlag: Int = 0,
+        idEpochSec: Long = bedTimeEpochSec,
+    ): SimulatedFileBytes {
+        val shift = if (version >= 4) 1 else 0
+        var header = 0x01 // an unrelated bit, ignored by the parser
+        if (hrSamples != null) header = header or (1 shl (5 - shift))
+        if (spo2Samples != null) header = header or (1 shl (4 - shift))
+        if (snoreSamples != null) {
+            require(version >= 3) { "snore block needs version 3" }
+            header = header or (1 shl (3 - shift))
+        }
+        val body = ByteWriter().u8(header).u8(awakeFlag).u32le(bedTimeEpochSec).u32le(wakeupEpochSec)
+        if (version >= 4) body.u8(82) // sleep quality
+        fun block(count: Int, sampleSize: Int) {
+            body.u16le(60).u16le(count)
+            if (count > 0) {
+                if (version >= 2) body.u32le(bedTimeEpochSec)
+                body.bytes(ByteArray(count * sampleSize) { (60 + it % 30).toByte() })
+            }
+        }
+        hrSamples?.let { block(it, 1) }
+        spo2Samples?.let { block(it, 1) }
+        snoreSamples?.let { block(it, 4) }
+        packets.forEach { body.bytes(between).bytes(it.encode()) }
+        val id = fileId(idEpochSec, 4, version = version, type = 0, subtype = 0x08, detail = detail)
+        return SimulatedFileBytes(id, container(id, body.toByteArray()))
+    }
+
     /** A file type WearBridge does not parse: a sports (freestyle, 0x08) summary. */
     fun workoutSummary(startEpochSec: Long): SimulatedFileBytes {
         val id = fileId(startEpochSec, 4, version = 5, type = 1, subtype = 0x08, detail = 1)

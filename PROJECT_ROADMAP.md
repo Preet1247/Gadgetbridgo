@@ -24,8 +24,9 @@ real, and the support level says which.
 3. **Band 10 / 11:** collect the advertised name and a redacted protocol log, then promote from
    `INFERRED` or document the differences.
 4. **Activity and sleep sync** for Xiaomi: ~~parse activity files, simulator fixture, Room
-   storage and Health screens~~ done for daily details and sleep stages (2026-12-14). Next: verify
-   on hardware, then daily summaries, sleep details, manual samples (SpO2, stress) and workouts.
+   storage and Health screens~~ done for daily details, sleep stages and sleep details
+   (2026-12-14). Next: verify on hardware, then daily summaries, manual samples (SpO2, stress) and
+   workouts.
 5. ~~**Xiaomi BLE transport**~~ done 2026-12-14 (simulator-tested).
 6. **Compose UI tests:** navigation, permission denial, error states, dark mode, large fonts.
 7. ~~**Second family:** Amazfit / Zepp OS~~ driver done 2026-12-14 (simulator-tested). Next:

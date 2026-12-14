@@ -345,8 +345,10 @@ really uses is UNKNOWN until a capture exists.
 
 *Superseded heading (kept for history): "GB flow; not implemented in WearBridge", true until
 2026-12-14.* WearBridge now follows this flow in `device/xiaomi/.../activity/XiaomiActivityFetcher.kt`
-and imports two file types: daily details (versions 1–4) and sleep stages (version 2). It is
-tested only against the simulator. Its deliberate differences from GB are listed after the table.
+and imports three file types: daily details (versions 1–4), sleep stages (version 2) and, since
+2026-12-14, sleep details (versions 0–4; `SleepDetailsParser.kt`, layout in
+docs/research/XIAOMI_PROTOCOL.md §5.7 with REVERSE_ENGINEERING_REPORT §5 #20). It is tested only
+against the simulator. *Superseded: "imports two file types".* Its deliberate differences from GB are listed after the table.
 
 Daily steps and HR, sleep, sleep stages, manual samples and workouts are not protobuf fields. They
 are binary **activity files** that the watch keeps and the phone fetches one at a time. Paths in
@@ -378,7 +380,7 @@ trailing CRC inconsistently. Whether a watch resends un-acked files on the next 
 | 2 | Duplicate check relies on `equals`, which `XiaomiActivityFileId` does not override, so only identical objects are dropped | De-duplicates by value | GB's comment "#4305 - ensure unique files" states the intent |
 | 2 | No timeout on the id lists | Fails the sync if (8,1) gets no answer within the request timeout; goes on with today's ids if (8,2) gets none | A silent watch must not hang the sync |
 | 8 | Acks before parsing | Parses and stores, then acks. A file the phone fails to store is not acked, so the watch keeps it | No data loss if storage fails. Files without a parser are still acked, as in GB |
-| 9 | Seven parsers | Two: daily details v1–4, sleep stages v2 | Reliability over coverage; the rest is listed in KNOWN_LIMITATIONS F1 |
+| 9 | Seven parsers | Three: daily details v1–4, sleep stages v2, sleep details v0–4 (stages only; its heart-rate, SpO2, snore and RR samples are skipped) | Reliability over coverage; the rest is listed in KNOWN_LIMITATIONS F1. *Superseded: "Two".* |
 
 ### A8.5 Schedule / alarms (type 17), `S/services/XiaomiScheduleService.java:58-71`
 

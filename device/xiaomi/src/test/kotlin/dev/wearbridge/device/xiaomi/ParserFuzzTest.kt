@@ -205,6 +205,56 @@ class ParserFuzzTest {
         assertTrue(imported > 0, "some random files should parse, or the test exercises nothing")
     }
 
+    /**
+     * Sleep-details files are mostly a scan for packet magics, which random bytes almost never
+     * contain, so these files are built from plausible pieces (header, blocks, packets) with random
+     * values, random lengths and random garbage in between.
+     */
+    @Test
+    fun `sleep details files with random structure fail only with ProtocolFormatException and stay bounded`() {
+        var nights = 0
+        var staged = 0
+        repeat(4_000) {
+            val version = if (it % 7 == 0) rnd.nextInt(0, 256) else rnd.nextInt(0, 5)
+            val id = XiaomiActivityFileId(
+                timestampEpochSec = rnd.nextLong(1_600_000_000L, 1_900_000_000L), timezone = 4, version = version,
+                type = XiaomiActivityFileId.TYPE_ACTIVITY, subtype = XiaomiActivityFileId.SUBTYPE_ACTIVITY_SLEEP,
+                detailType = rnd.nextInt(0, 3),
+            )
+            val bed = if (it % 11 == 0) rnd.nextLong(0, 0x1_0000_0000L) else rnd.nextLong(1_600_000_000L, 1_900_000_000L)
+            val wake = if (it % 13 == 0) rnd.nextLong(0, 0x1_0000_0000L) else (bed + rnd.nextLong(-3600, 30 * 3600)).coerceIn(0, 0xFFFF_FFFFL)
+            val w = ByteWriter().u8(rnd.nextInt(256)).u8(rnd.nextInt(256)).u32le(bed).u32le(wake)
+            if (version >= 4) w.u8(rnd.nextInt(256))
+            repeat(rnd.nextInt(0, 3)) { w.u16le(rnd.nextInt(0x10000)).u16le(rnd.nextInt(0, 40)).bytes(bytes(30)) } // block-like bytes
+            repeat(rnd.nextInt(0, 6)) {
+                w.bytes(bytes(6))
+                val type = listOf(1, 2, 3, 9, 16, 17, 17, 17, rnd.nextInt(256)).random(rnd)
+                val time = when (rnd.nextInt(4)) {
+                    0 -> rnd.nextLong()
+                    else -> bed + rnd.nextLong(-20 * 3600, 30 * 3600)
+                }
+                val data = if (type == 17) ByteArray(rnd.nextInt(0, 40) * 2).also(rnd::nextBytes) else bytes(20)
+                val declared = if (rnd.nextInt(5) == 0) rnd.nextInt(0x10000) else data.size
+                w.u8(0xFB).u8(0xFA).u8(0xFC).u8(0xFF).u8(17)
+                    .u32le(time and 0xFFFF_FFFFL).u32le(time ushr 32)
+                    .u8(rnd.nextInt(256)).u8(type).u16be(declared).bytes(data)
+            }
+            val file = containerFor(id, w.toByteArray())
+            when (val r = clean("XiaomiActivityParsers.parse (sleep details)", file) { XiaomiActivityParsers.parse(id, file) }) {
+                is ParsedActivityFile.Imported -> r.data.sleep.forEach { n ->
+                    nights++
+                    if (n.stages.isNotEmpty()) staged++
+                    assertTrue(n.endEpochSec >= n.startEpochSec)
+                    assertTrue(n.endEpochSec - n.startEpochSec <= 3 * 24 * 3600L, "night of ${n.endEpochSec - n.startEpochSec} s")
+                    n.stages.forEach { s -> assertTrue(s.startEpochSec >= n.startEpochSec && s.endEpochSec <= n.endEpochSec) }
+                    n.stages.zipWithNext().forEach { (a, b) -> assertTrue(a.endEpochSec <= b.startEpochSec, "overlapping spans") }
+                }
+                else -> Unit
+            }
+        }
+        assertTrue(nights > 100 && staged > 100, "the generator must reach the stage code: $nights nights, $staged with stages")
+    }
+
     @Test
     fun `file id lists never throw`() {
         repeat(3_000) {
