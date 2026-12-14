@@ -59,13 +59,16 @@ class KeystoreSecretStore(context: Context) : SecretProvider {
 
     override fun toString(): String = "KeystoreSecretStore(<redacted>)"
 
+    private val keyLock = Any()
+
     private fun key(address: String, name: String) = "${address.uppercase()}|$name"
 
     private fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 
-    private fun secretKey(): SecretKey {
+    /** Synchronised so two first-time writes cannot both generate (and so replace) the key. */
+    private fun secretKey(): SecretKey = synchronized(keyLock) {
         val ks = keyStore()
-        (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return@synchronized it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -75,7 +78,7 @@ class KeystoreSecretStore(context: Context) : SecretProvider {
                 .setRandomizedEncryptionRequired(true)
                 .build(),
         )
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private fun encrypt(plain: ByteArray): String {

@@ -25,6 +25,8 @@ data class AppSettings(
     /** When false, only apps explicitly enabled by the user are forwarded. */
     val forwardAllAppsByDefault: Boolean = false,
     val callAlerts: Boolean = false,
+    /** Send the playing track, artist and playback state to the wearable (music control). */
+    val shareMediaInfo: Boolean = false,
     val autoReconnect: Boolean = true,
     val reconnectOnBoot: Boolean = false,
     val protocolDebug: Boolean = false,
@@ -44,6 +46,7 @@ class SettingsStore(context: Context) {
         val forward = booleanPreferencesKey("forward_notifications")
         val forwardAll = booleanPreferencesKey("forward_all_apps_default")
         val calls = booleanPreferencesKey("call_alerts")
+        val media = booleanPreferencesKey("share_media_info")
         val autoReconnect = booleanPreferencesKey("auto_reconnect")
         val boot = booleanPreferencesKey("reconnect_on_boot")
         val debug = booleanPreferencesKey("protocol_debug")
@@ -61,6 +64,7 @@ class SettingsStore(context: Context) {
                 forwardNotifications = p[Keys.forward] ?: d.forwardNotifications,
                 forwardAllAppsByDefault = p[Keys.forwardAll] ?: d.forwardAllAppsByDefault,
                 callAlerts = p[Keys.calls] ?: d.callAlerts,
+                shareMediaInfo = p[Keys.media] ?: d.shareMediaInfo,
                 autoReconnect = p[Keys.autoReconnect] ?: d.autoReconnect,
                 reconnectOnBoot = p[Keys.boot] ?: d.reconnectOnBoot,
                 protocolDebug = p[Keys.debug] ?: d.protocolDebug,
@@ -76,6 +80,7 @@ class SettingsStore(context: Context) {
     suspend fun setForwardNotifications(enabled: Boolean) = store.edit { it[Keys.forward] = enabled }
     suspend fun setForwardAllAppsByDefault(enabled: Boolean) = store.edit { it[Keys.forwardAll] = enabled }
     suspend fun setCallAlerts(enabled: Boolean) = store.edit { it[Keys.calls] = enabled }
+    suspend fun setShareMediaInfo(enabled: Boolean) = store.edit { it[Keys.media] = enabled }
     suspend fun setAutoReconnect(enabled: Boolean) = store.edit { it[Keys.autoReconnect] = enabled }
     suspend fun setReconnectOnBoot(enabled: Boolean) = store.edit { it[Keys.boot] = enabled }
     suspend fun setProtocolDebug(enabled: Boolean) = store.edit { it[Keys.debug] = enabled }

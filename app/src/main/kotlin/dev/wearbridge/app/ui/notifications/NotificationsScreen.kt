@@ -106,6 +106,7 @@ class NotificationsViewModel(private val c: AppContainer) : ViewModel() {
 
     fun setForwarding(enabled: Boolean) = viewModelScope.launch { c.settings.setForwardNotifications(enabled) }
     fun setCallAlerts(enabled: Boolean) = viewModelScope.launch { c.settings.setCallAlerts(enabled) }
+    fun setShareMedia(enabled: Boolean) = viewModelScope.launch { c.settings.setShareMediaInfo(enabled) }
     fun setAllByDefault(enabled: Boolean) = viewModelScope.launch { c.settings.setForwardAllAppsByDefault(enabled) }
     fun setApp(pkg: String, enabled: Boolean) = viewModelScope.launch {
         c.database.notificationApps().upsert(NotificationAppEntity(pkg, enabled))
@@ -177,6 +178,11 @@ fun NotificationsScreen(padding: PaddingValues) {
                     headlineContent = { Text("Incoming call alerts") },
                     supportingContent = { Text("Shows the caller name from the dialer's notification. No phone or contacts permission needed.") },
                     trailingContent = { Switch(checked = ui.settings.callAlerts, onCheckedChange = vm::setCallAlerts, enabled = ui.access) },
+                )
+                ListItem(
+                    headlineContent = { Text("Show what's playing on the wearable") },
+                    supportingContent = { Text("Sends track, artist and play state for the music controls. Off by default; the buttons work either way.") },
+                    trailingContent = { Switch(checked = ui.settings.shareMediaInfo, onCheckedChange = vm::setShareMedia, enabled = ui.access) },
                 )
                 ListItem(
                     headlineContent = { Text("Allow new apps by default") },

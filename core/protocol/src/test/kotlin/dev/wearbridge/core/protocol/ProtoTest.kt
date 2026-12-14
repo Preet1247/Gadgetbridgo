@@ -49,6 +49,8 @@ class ProtoTest {
 
     @Test
     fun `rejects truncated input`() {
+        // A length varint near Long.MAX_VALUE must not overflow the bounds check.
+        assertFailsWith<ProtocolFormatException> { ProtoMessage.parse("0aFFFFFFFFFFFFFFFF7F00".hexToBytes()) }
         assertFailsWith<ProtocolFormatException> { ProtoMessage.parse("1205aabb".hexToBytes()) }
         assertFailsWith<ProtocolFormatException> { ProtoMessage.parse("0896".hexToBytes()) }
     }

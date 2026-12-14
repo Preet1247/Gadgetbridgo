@@ -84,7 +84,8 @@ class AppContainer(private val app: Application) {
     )
     val findPhone = FindPhoneAlert(app, appScope)
     private val media = MediaBridge(app, ComponentName(app, WearBridgeNotificationListener::class.java))
-    val phone = PhoneIntegration(app, appScope, deviceManager, media, findPhone, protocolLog)
+    val phone = PhoneIntegration(app, appScope, deviceManager, media, findPhone, protocolLog,
+        shareMediaInfo = { settings.current().shareMediaInfo })
 
     fun start() {
         AppNotifications.createChannels(app)

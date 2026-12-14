@@ -59,6 +59,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import dev.wearbridge.core.storage.ImportException
+import kotlinx.coroutines.CancellationException
 
 class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     val settings: StateFlow<AppSettings> = c.settings.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
@@ -92,17 +94,22 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun import(uri: Uri) = viewModelScope.launch {
-        val result = runCatching {
-            withContext(Dispatchers.IO) {
-                c.appContext.contentResolver.openInputStream(uri)?.use { c.exporter.import(it) } ?: error("Cannot read file")
+        // Only ordinary exceptions are reported; errors such as OutOfMemoryError are not swallowed.
+        val message = try {
+            val summary = withContext(Dispatchers.IO) {
+                c.appContext.contentResolver.openInputStream(uri)?.use { c.exporter.import(it) }
             }
+            if (summary == null) "Import failed: the file could not be opened"
+            else "Restored ${summary.devices} devices and ${summary.heartRate + summary.activity} samples. " +
+                "Re-enter authentication keys: they are never exported."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ImportException) {
+            "Import failed: ${e.message}. Nothing was changed."
+        } catch (e: Exception) {
+            "Import failed: the file could not be read. Nothing was changed."
         }
-        _messages.tryEmit(
-            result.fold(
-                { "Restored ${it.devices} devices. Re-enter authentication keys: they are never exported." },
-                { "Import failed: ${it.message ?: "not a WearBridge export"}" },
-            ),
-        )
+        _messages.tryEmit(message)
     }
 
     fun deleteAll() = viewModelScope.launch {

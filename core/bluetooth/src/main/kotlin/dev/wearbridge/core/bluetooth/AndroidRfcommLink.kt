@@ -10,6 +10,7 @@ import dev.wearbridge.core.protocol.engine.OperationTimeoutException
 import dev.wearbridge.core.protocol.transport.LinkState
 import dev.wearbridge.core.protocol.transport.StreamLink
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -138,7 +139,9 @@ class AndroidRfcommLink(
     override suspend fun close() {
         closing = true
         _state.value = LinkState.DISCONNECTING
-        withContext(Dispatchers.IO) { cleanup() }
+        // NonCancellable: close() is called from cancelled coroutines (aborted connects, teardown).
+        // Without it withContext would throw at once and leak the socket and its reader thread.
+        withContext(NonCancellable + Dispatchers.IO) { cleanup() }
     }
 
     private fun cleanup() {

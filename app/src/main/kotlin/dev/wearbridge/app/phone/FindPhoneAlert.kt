@@ -43,20 +43,26 @@ class FindPhoneAlert(
         _ringing.value = true
         val uri = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        player = runCatching {
-            MediaPlayer().apply {
+        val mp = MediaPlayer()
+        player = try {
+            mp.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build(),
                 )
+                if (uri == null) error("No alarm or ringtone sound configured")
                 setDataSource(context, uri)
                 isLooping = true
                 prepare()
                 start()
             }
-        }.getOrNull()
+        } catch (e: Exception) {
+            // Missing/unsupported sound: release the native player; the notification still shows.
+            runCatching { mp.release() }
+            null
+        }
         showNotification()
         timeout = scope.launch {
             delay(maxDurationMs)

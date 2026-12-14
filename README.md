@@ -30,9 +30,9 @@ lets you try every screen without hardware.
 | | |
 |---|---|
 | Network | `INTERNET` is not declared, so Android blocks all network access. CI fails if it is ever added. |
-| Permissions | 3 runtime permissions on Android 12+ (Nearby devices: scan and connect; notifications). Notification access only if you turn on forwarding. No phone, contacts, SMS, location (Android 12+) or package-list permissions. |
+| Permissions | 3 runtime permissions on Android 12+ (Nearby devices: scan and connect; notifications). Notification access (a system setting you grant) only for forwarding, call alerts or music control. No phone, contacts, SMS, location (Android 12+) or package-list permissions. |
 | Pairing keys | Encrypted with the Android Keystore. Never exported, logged or backed up. |
-| Backups | No cloud backup. Explicit JSON export/import that you control. |
+| Backups | No cloud backup. Phone-to-phone transfer moves settings and health data, never pairing keys. Explicit JSON export/import that you control (exports contain device addresses and health data in plain JSON). |
 | Logs | The protocol debug log is in memory only, and drops keys, notification text and health values. |
 
 Details: [PERMISSIONS_AUDIT.md](PERMISSIONS_AUDIT.md), [SECURITY_AUDIT.md](SECURITY_AUDIT.md).

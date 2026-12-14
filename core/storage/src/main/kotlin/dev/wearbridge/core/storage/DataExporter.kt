@@ -125,65 +125,140 @@ class DataExporter(private val db: WearBridgeDatabase) {
         ExportSummary(devices.size, hr, steps.size, activity, sleep.size)
     }
 
-    /** Restores an export produced by [export]. Existing rows with the same keys are replaced. */
+    /**
+     * Restores an export produced by [export]. Existing rows with the same keys are replaced.
+     *
+     * The file is untrusted input. It is streamed into the database in pages inside one
+     * transaction, so memory use is bounded and a bad file changes nothing. The format marker
+     * must come first, as [export] writes it. Field values are range-checked and the total
+     * number of rows and the file size are capped. Throws [ImportException] for invalid files.
+     */
     suspend fun import(input: InputStream): ExportSummary = withContext(Dispatchers.IO) {
-        val devices = mutableListOf<DeviceEntity>()
-        val hr = mutableListOf<HeartRateEntity>()
-        val steps = mutableListOf<DailyStepsEntity>()
-        val activity = mutableListOf<ActivitySampleEntity>()
-        val sleep = mutableListOf<SleepSpanEntity>()
-        val apps = mutableListOf<NotificationAppEntity>()
-        var format: String? = null
-        JsonReader(InputStreamReader(input, Charsets.UTF_8)).use { r ->
-            r.beginObject()
-            while (r.hasNext()) {
-                when (r.nextName()) {
-                    "format" -> format = r.nextString()
-                    "version" -> require(r.nextInt() <= VERSION) { "Export was made by a newer WearBridge version" }
-                    "devices" -> r.array { devices += r.obj { m ->
-                        DeviceEntity(
-                            address = m.str("address"), modelId = m.str("modelId"), alias = m.str("alias"),
-                            addedAtEpochMs = m.long("addedAtEpochMs"),
-                            lastConnectedAtEpochMs = m.longOrNull("lastConnectedAtEpochMs"),
-                            lastSyncAtEpochMs = m.longOrNull("lastSyncAtEpochMs"),
-                            autoConnect = m["autoConnect"] as? Boolean ?: true,
-                            firmwareVersion = m["firmwareVersion"] as? String,
-                            lastBatteryPercent = m.longOrNull("lastBatteryPercent")?.toInt(),
-                        )
-                    } }
-                    "heartRate" -> r.array { hr += r.obj { m -> HeartRateEntity(m.str("address"), m.long("t"), m.long("bpm").toInt()) } }
-                    "dailySteps" -> r.array { steps += r.obj { m ->
-                        DailyStepsEntity(m.str("address"), m.long("epochDay"), m.long("steps").toInt(), m.long("updatedAtEpochMs"))
-                    } }
-                    "activity" -> r.array { activity += r.obj { m ->
-                        ActivitySampleEntity(m.str("address"), m.long("t"), m.longOrNull("steps")?.toInt(), m.longOrNull("hr")?.toInt(),
-                            m.longOrNull("kcal")?.toInt(), m.longOrNull("intensity")?.toInt())
-                    } }
-                    "sleep" -> r.array { sleep += r.obj { m -> SleepSpanEntity(m.str("address"), m.long("start"), m.long("end"), m.str("stage")) } }
-                    "notificationApps" -> r.array { apps += r.obj { m -> NotificationAppEntity(m.str("package"), m["enabled"] as? Boolean ?: false) } }
-                    else -> r.skipValue()
+        val counts = IntArray(5)
+        try {
+            db.withTransaction {
+                JsonReader(InputStreamReader(LimitedInputStream(input, MAX_IMPORT_BYTES), Charsets.UTF_8)).use { r ->
+                    r.beginObject()
+                    if (!r.hasNext() || r.nextName() != "format" || r.peek() != JsonToken.STRING || r.nextString() != FORMAT) {
+                        throw ImportException("Not a WearBridge export")
+                    }
+                    var rows = 0L
+                    fun count() { if (++rows > MAX_IMPORT_ROWS) throw ImportException("Export is too large") }
+                    while (r.hasNext()) {
+                        when (r.nextName()) {
+                            "version" -> if (r.nextLong() > VERSION) throw ImportException("Export was made by a newer WearBridge version")
+                            "devices" -> r.pagedArray(PAGE, { count(); r.obj(::device) }) { page ->
+                                page.forEach { db.devices().upsert(it) }; counts[0] += page.size
+                            }
+                            "heartRate" -> r.pagedArray(PAGE, { count(); r.obj(::heartRate) }) { page ->
+                                db.health().insertHeartRate(page); counts[1] += page.size
+                            }
+                            "dailySteps" -> r.pagedArray(PAGE, { count(); r.obj(::dailySteps) }) { page ->
+                                page.forEach { db.health().putDailySteps(it) }; counts[2] += page.size
+                            }
+                            "activity" -> r.pagedArray(PAGE, { count(); r.obj(::activitySample) }) { page ->
+                                db.health().insertActivity(page); counts[3] += page.size
+                            }
+                            "sleep" -> r.pagedArray(PAGE, { count(); r.obj(::sleepSpan) }) { page ->
+                                db.health().insertSleep(page); counts[4] += page.size
+                            }
+                            "notificationApps" -> r.pagedArray(PAGE, { count(); r.obj(::notificationApp) }) { page ->
+                                page.forEach { db.notificationApps().upsert(it) }
+                            }
+                            else -> r.skipValue()
+                        }
+                    }
+                    r.endObject()
                 }
             }
-            r.endObject()
+        } catch (e: ImportException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            throw ImportException("The file could not be read as a WearBridge export", e)
+        } catch (e: IllegalStateException) {
+            // JsonReader reports structural errors (wrong token type) as IllegalStateException.
+            throw ImportException("The file is not a valid WearBridge export", e)
+        } catch (e: NumberFormatException) {
+            throw ImportException("The file contains an invalid number", e)
         }
-        require(format == FORMAT) { "Not a WearBridge export" }
-        db.withTransaction {
-            devices.forEach { db.devices().upsert(it) }
-            hr.chunked(PAGE).forEach { db.health().insertHeartRate(it) }
-            steps.forEach { db.health().putDailySteps(it) }
-            activity.chunked(PAGE).forEach { db.health().insertActivity(it) }
-            sleep.chunked(PAGE).forEach { db.health().insertSleep(it) }
-            apps.forEach { db.notificationApps().upsert(it) }
-        }
-        ExportSummary(devices.size, hr.size, steps.size, activity.size, sleep.size)
+        ExportSummary(counts[0], counts[1], counts[2], counts[3], counts[4])
     }
+
+    // --- Row decoding with validation ---------------------------------------------------------
+
+    private fun device(m: Map<String, Any?>) = DeviceEntity(
+        address = m.address(), modelId = m.text("modelId"), alias = m.text("alias"),
+        addedAtEpochMs = m.time("addedAtEpochMs"),
+        lastConnectedAtEpochMs = m.timeOrNull("lastConnectedAtEpochMs"),
+        lastSyncAtEpochMs = m.timeOrNull("lastSyncAtEpochMs"),
+        autoConnect = m["autoConnect"] as? Boolean ?: true,
+        firmwareVersion = (m["firmwareVersion"] as? String)?.also { checkText(it, "firmwareVersion") },
+        lastBatteryPercent = m.intOrNull("lastBatteryPercent", 0..100),
+    )
+
+    private fun heartRate(m: Map<String, Any?>) = HeartRateEntity(m.address(), m.time("t"), m.int("bpm", 1..300))
+
+    private fun dailySteps(m: Map<String, Any?>) = DailyStepsEntity(
+        m.address(), m.long("epochDay", 0L..EPOCH_DAY_MAX), m.int("steps", 0..MAX_STEPS), m.time("updatedAtEpochMs"),
+    )
+
+    private fun activitySample(m: Map<String, Any?>) = ActivitySampleEntity(
+        m.address(), m.time("t"), m.intOrNull("steps", 0..MAX_STEPS), m.intOrNull("hr", 0..300),
+        m.intOrNull("kcal", 0..100_000), m.intOrNull("intensity", 0..10_000),
+    )
+
+    private fun sleepSpan(m: Map<String, Any?>): SleepSpanEntity {
+        val start = m.time("start")
+        val end = m.time("end")
+        if (end < start) throw ImportException("Sleep span ends before it starts")
+        return SleepSpanEntity(m.address(), start, end, m.text("stage"))
+    }
+
+    private fun notificationApp(m: Map<String, Any?>) =
+        NotificationAppEntity(m.text("package"), m["enabled"] as? Boolean ?: false)
+
+    private fun checkText(v: String, k: String): String {
+        if (v.length > MAX_TEXT) throw ImportException("Field $k is too long")
+        return v
+    }
+
+    private fun Map<String, Any?>.text(k: String): String =
+        checkText(this[k] as? String ?: throw ImportException("Missing field $k"), k)
+
+    private fun Map<String, Any?>.address(): String {
+        val a = text("address")
+        if (a.isBlank() || a.length > 64) throw ImportException("Invalid device address")
+        return a
+    }
+
+    private fun Map<String, Any?>.long(k: String, range: LongRange): Long {
+        val v = this[k] as? Long ?: throw ImportException("Missing field $k")
+        if (v !in range) throw ImportException("Field $k is out of range")
+        return v
+    }
+
+    private fun Map<String, Any?>.int(k: String, range: IntRange): Int =
+        long(k, range.first.toLong()..range.last.toLong()).toInt()
+
+    private fun Map<String, Any?>.intOrNull(k: String, range: IntRange): Int? =
+        if (this[k] == null) null else int(k, range)
+
+    private fun Map<String, Any?>.time(k: String): Long = long(k, 0L..TIME_MAX)
+
+    private fun Map<String, Any?>.timeOrNull(k: String): Long? = if (this[k] == null) null else time(k)
 
     private fun JsonWriter.nullableLong(v: Long?): JsonWriter = if (v == null) nullValue() else value(v)
 
-    private inline fun JsonReader.array(each: () -> Unit) {
+    /** Reads a JSON array, handing decoded rows to [flush] in pages of at most [size]. */
+    private suspend inline fun <T> JsonReader.pagedArray(size: Int, read: () -> T, flush: (List<T>) -> Unit) {
+        val page = ArrayList<T>(size)
         beginArray()
-        while (hasNext()) each()
+        while (hasNext()) {
+            page += read()
+            if (page.size == size) { flush(page.toList()); page.clear() }
+        }
         endArray()
+        if (page.isNotEmpty()) flush(page.toList())
     }
 
     /** Reads a flat object of primitives into a map, then builds a value from it. */
@@ -192,6 +267,7 @@ class DataExporter(private val db: WearBridgeDatabase) {
         beginObject()
         while (hasNext()) {
             val name = nextName()
+            if (m.size >= MAX_FIELDS) throw ImportException("Too many fields in one row")
             m[name] = when (peek()) {
                 JsonToken.NULL -> { nextNull(); null }
                 JsonToken.BOOLEAN -> nextBoolean()
@@ -204,13 +280,39 @@ class DataExporter(private val db: WearBridgeDatabase) {
         return build(m)
     }
 
-    private fun Map<String, Any?>.str(k: String): String = this[k] as? String ?: error("Missing field $k")
-    private fun Map<String, Any?>.long(k: String): Long = this[k] as? Long ?: error("Missing field $k")
-    private fun Map<String, Any?>.longOrNull(k: String): Long? = this[k] as? Long
-
     companion object {
         const val FORMAT = "wearbridge-export"
         const val VERSION = 1
         private const val PAGE = 1000
+
+        // Safety limits for untrusted import files (WearBridge choices, generous for real data:
+        // ten years of per-minute samples are about 5 million rows).
+        private const val MAX_IMPORT_BYTES = 2L * 1024 * 1024 * 1024
+        private const val MAX_IMPORT_ROWS = 20_000_000L
+        private const val MAX_TEXT = 512
+        private const val MAX_FIELDS = 32
+        private const val MAX_STEPS = 1_000_000
+        /** 2100-01-01, in ms / days: rejects nonsense timestamps without assuming a clock. */
+        private const val TIME_MAX = 4_102_444_800_000L
+        private const val EPOCH_DAY_MAX = 47_482L
     }
+}
+
+/** An import file that is not a valid WearBridge export. Nothing was changed. */
+class ImportException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** Fails reading once more than [limit] bytes were read. */
+private class LimitedInputStream(input: InputStream, private val limit: Long) : java.io.FilterInputStream(input) {
+    private var count = 0L
+
+    private fun add(n: Int): Int {
+        if (n > 0) {
+            count += n
+            if (count > limit) throw ImportException("Export is too large")
+        }
+        return n
+    }
+
+    override fun read(): Int = super.read().also { if (it >= 0) add(1) }
+    override fun read(b: ByteArray, off: Int, len: Int): Int = add(super.read(b, off, len))
 }

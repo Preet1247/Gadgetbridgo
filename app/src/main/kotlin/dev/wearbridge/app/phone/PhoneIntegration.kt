@@ -34,6 +34,8 @@ class PhoneIntegration(
     private val media: MediaBridge,
     val findPhone: FindPhoneAlert,
     private val log: ProtocolLogSink,
+    /** User setting: may track and artist be sent to the wearable? Off by default. */
+    private val shareMediaInfo: suspend () -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val _notificationAccess = MutableStateFlow(false)
@@ -89,6 +91,7 @@ class PhoneIntegration(
     }
 
     private suspend fun pushMusicState() {
+        if (!shareMediaInfo()) return
         val state = media.currentState() ?: return
         devices.readyFeatures(MusicFeature::class).forEach { (_, f) -> runCatching { f.sendMusicState(state) } }
     }

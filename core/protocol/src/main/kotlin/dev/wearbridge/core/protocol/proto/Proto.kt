@@ -116,7 +116,8 @@ class ProtoMessage private constructor(val fields: List<ProtoField>) {
                     }
                     2 -> {
                         val (len, next) = readVarint(data, pos, data.size)
-                        if (len < 0 || next + len > data.size) throw ProtocolFormatException("Truncated length-delimited field $number")
+                        // Compare without adding: next + len could overflow for a hostile length.
+                        if (len < 0 || len > (data.size - next).toLong()) throw ProtocolFormatException("Truncated length-delimited field $number")
                         fields += ProtoField(number, 2, len, data.copyOfRange(next, next + len.toInt()))
                         pos = next + len.toInt()
                     }

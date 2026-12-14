@@ -48,7 +48,7 @@ android {
 
     lint {
         abortOnError = true
-        // Report-only for now; findings are reviewed in SECURITY_AUDIT.md.
+        // Lint errors fail the build; warnings are reported only (reviewed in SECURITY_AUDIT.md).
         warningsAsErrors = false
     }
 }

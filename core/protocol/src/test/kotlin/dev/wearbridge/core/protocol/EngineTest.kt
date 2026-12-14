@@ -81,6 +81,24 @@ class EngineTest {
     }
 
     @Test
+    fun `requests with the same key are serialised instead of failing`() = runTest {
+        val pending = PendingRequests<Int, String>()
+        val order = mutableListOf<String>()
+        val firstSent = CompletableDeferred<Unit>()
+        val first = async { pending.await(3, 10_000) { order += "send1"; firstSent.complete(Unit) } }
+        firstSent.await()
+        val second = async { pending.await(3, 10_000) { order += "send2" } }
+        testScheduler.runCurrent()
+        assertEquals(listOf("send1"), order, "the second request waits for the first")
+        assertTrue(pending.complete(3, "one"))
+        assertEquals("one", first.await())
+        testScheduler.runCurrent()
+        assertEquals(listOf("send1", "send2"), order)
+        assertTrue(pending.complete(3, "two"))
+        assertEquals("two", second.await())
+    }
+
+    @Test
     fun `failAll releases waiters on disconnect`() = runTest {
         val pending = PendingRequests<Int, String>()
         val sent = CompletableDeferred<Unit>()

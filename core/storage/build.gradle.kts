@@ -31,7 +31,8 @@ ksp {
 }
 
 room {
-    // Schema history is committed so every migration can be verified.
+    // Room writes the schema JSON here on every build. Commit it (see docs/RELEASE.md) so each
+    // migration can be verified against the previous version.
     schemaDirectory("$projectDir/schemas")
 }
 

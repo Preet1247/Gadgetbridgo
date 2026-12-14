@@ -23,6 +23,7 @@ import dev.wearbridge.core.protocol.transport.GattNotification
 import dev.wearbridge.core.protocol.transport.GattServiceInfo
 import dev.wearbridge.core.protocol.transport.LinkState
 import dev.wearbridge.core.protocol.transport.WriteType
+import dev.wearbridge.core.protocol.engine.OperationTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -156,12 +157,24 @@ class AndroidGattLink(
         g.getService(ref.service)?.getCharacteristic(ref.characteristic)
             ?: throw DeviceException(ConnectionError.ProtocolError("Characteristic $ref not found"))
 
+    /**
+     * Runs one GATT operation. Android's callbacks carry no request id, so a callback that arrives
+     * after its operation timed out would be taken for the next operation of the same kind on the
+     * same characteristic. A timeout therefore drops the connection: the device driver reconnects
+     * from a clean state instead of continuing with possibly mismatched results.
+     */
     private suspend fun <T> op(name: String, kind: Kind, uuid: UUID?, start: (BluetoothGatt) -> Boolean): T =
-        queue.run(name, opTimeoutMs) {
-            awaitOp(kind, uuid) {
-                val g = gatt ?: throw DeviceException(ConnectionError.LinkLost("GATT not connected"))
-                start(g)
+        try {
+            queue.run(name, opTimeoutMs) {
+                awaitOp(kind, uuid) {
+                    val g = gatt ?: throw DeviceException(ConnectionError.LinkLost("GATT not connected"))
+                    start(g)
+                }
             }
+        } catch (e: OperationTimeoutException) {
+            closeGatt()
+            _state.value = LinkState.DISCONNECTED
+            throw e
         }
 
     private suspend fun <T> awaitOp(kind: Kind, uuid: UUID?, start: () -> Boolean): T {

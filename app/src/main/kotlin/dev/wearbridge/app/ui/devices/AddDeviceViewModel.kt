@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 data class CandidateUi(val candidate: ScanCandidate, val model: DeviceModel?, val alreadyAdded: Boolean) {
     val canPair: Boolean get() = model != null && model.supportLevel != SupportLevel.DETECTION_ONLY && !alreadyAdded
@@ -156,15 +158,28 @@ class AddDeviceViewModel(private val c: AppContainer) : ViewModel() {
                 updatePairing { it.copy(step = PairStep.DONE, running = false) }
                 _paired.tryEmit(address)
             } catch (e: CancellationException) {
+                withContext(NonCancellable) { discardKeyIfNew(address, p.model) }
                 throw e
             } catch (e: DeviceException) {
+                discardKeyIfNew(address, p.model)
                 updatePairing { it.copy(running = false, error = e.error) }
             } catch (e: OperationTimeoutException) {
+                discardKeyIfNew(address, p.model)
                 updatePairing { it.copy(running = false, error = ConnectionError.Timeout(e.operation)) }
             } catch (e: Exception) {
+                discardKeyIfNew(address, p.model)
                 updatePairing { it.copy(running = false, error = ConnectionError.ProtocolError(e.javaClass.simpleName)) }
             }
         }
+    }
+
+    /**
+     * A failed first-time pairing must not leave its key behind: the device is not stored, so
+     * nothing would ever delete it. Keys of devices that are already paired are kept.
+     */
+    private suspend fun discardKeyIfNew(address: String, model: DeviceModel) {
+        if (c.deviceManager.devices.value.any { it.address.equals(address, ignoreCase = true) }) return
+        AuthKeys.specFor(model)?.let { runCatching { c.secrets.delete(address, it.secretName) } }
     }
 
     private fun updatePairing(f: (PairingUi) -> PairingUi) {
