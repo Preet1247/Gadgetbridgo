@@ -1,22 +1,22 @@
 package dev.wearbridge.device.zeppos
 
-import dev.wearbridge.core.model.ConnectionError
-import dev.wearbridge.core.model.DeviceException
 import dev.wearbridge.core.model.DeviceFamily
 import dev.wearbridge.core.model.DeviceModel
 import dev.wearbridge.core.model.WearableDevice
 import dev.wearbridge.core.protocol.driver.DeviceDriver
 import dev.wearbridge.core.protocol.driver.DriverDependencies
+import kotlin.coroutines.CoroutineContext
 
 /**
- * Recognises Zepp OS watches during a scan so the app can name them and say they are not supported
- * yet. It cannot create a device: every model is [dev.wearbridge.core.model.SupportLevel.DETECTION_ONLY],
- * and the app does not offer pairing for those.
+ * Zepp OS watches (Amazfit, Mi Band 7). Models that are [dev.wearbridge.core.model.SupportLevel.DETECTION_ONLY]
+ * are named in a scan but refuse to connect ([ZeppOsDevice.connect]).
  */
-class ZeppOsDriver : DeviceDriver {
+class ZeppOsDriver(private val context: CoroutineContext) : DeviceDriver {
     override val family: DeviceFamily = DeviceFamily.HUAMI_ZEPP
     override val models: List<DeviceModel> = ZeppOsModels.ALL
 
-    override fun create(address: String, model: DeviceModel, deps: DriverDependencies): WearableDevice =
-        throw DeviceException(ConnectionError.Unsupported("${model.displayName}: WearBridge has no Zepp OS driver yet"))
+    override fun create(address: String, model: DeviceModel, deps: DriverDependencies): WearableDevice {
+        require(model in models) { "Model ${model.id} is not a Zepp OS model" }
+        return ZeppOsDevice(address, model, deps, context)
+    }
 }

@@ -94,7 +94,7 @@ class AppContainer(private val app: Application) {
         listOf(
             XiaomiDriver(phoneIdentity, use24HourClock, Dispatchers.Default),
             // Detection only: names Zepp OS watches in the scanner, cannot connect (no driver yet).
-            ZeppOsDriver(),
+            ZeppOsDriver(Dispatchers.Default),
             DemoDriver(phoneIdentity, use24HourClock, Dispatchers.Default),
         ),
     )

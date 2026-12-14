@@ -8,9 +8,9 @@ WearBridge is an independent implementation informed by reading the source of
 interface, a small and fully justified permission set, and honest labelling of what has and has
 not been verified.
 
-> **Status: early development, not hardware-verified.** The Xiaomi driver passes end-to-end tests
-> against a simulated watch, but has not been run on a physical device. The Android build has not
-> yet been produced by CI. See [PROJECT_STATUS.md](PROJECT_STATUS.md) and
+> **Status: early development, not hardware-verified.** The Xiaomi and Zepp OS drivers pass
+> end-to-end tests against simulated watches, but have not been run on a physical device. CI builds
+> debug and release APKs; none has been installed on a phone yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md) and
 > [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
 ## What works today (simulator-tested)
@@ -23,8 +23,17 @@ with per-app control and dismissal · incoming call alerts · alarms · realtime
 steps · music control · find band · find phone · activity history (per-minute steps and heart
 rate) and sleep stages, synced when you tap "Sync activity"
 
-Not yet: workouts, SpO2 and stress history, weather, BLE-only Xiaomi models and other brands
-([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)).
+Xiaomi BLE models: Smart Band 8 / 8 Active / 7 Pro, Redmi Smart Band 2 / Pro, Redmi Watch 2 /
+2 Lite, Mi Watch Lite, Mi Watch Color Sport: the same features.
+
+Zepp OS models (Amazfit Active / Active Edge, Balance, Band 7, Bip 5 / 5 Unity, Cheetah Pro / R /
+S, Falcon, GTR 3 / 3 Pro / 4 / Mini, GTS 3 / 4 / 4 Mini, T-Rex 2 / 3 / Ultra, Xiaomi Smart Band 7;
+21 in all): pairing with your auth key ·
+device info and battery · time sync · notifications and dismissal · call alerts · alarms ·
+live heart rate and steps · music control · find watch · find phone. No history yet.
+
+Not yet: workouts, SpO2 and stress history, Zepp OS history, weather, and Huawei, Garmin and older
+Amazfit watches ([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)).
 
 Smart Band 10, 11 and 11 Pro are listed as **experimental (inferred)**. An in-app **demo watch**
 lets you try every screen without hardware.

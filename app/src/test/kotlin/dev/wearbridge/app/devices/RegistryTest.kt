@@ -18,7 +18,7 @@ class RegistryTest {
     private val registry = DeviceRegistry(
         listOf(
             XiaomiDriver({ PhoneIdentity(35, "Pixel Test", "DE") }, { true }, Dispatchers.Unconfined),
-            ZeppOsDriver(),
+            ZeppOsDriver(Dispatchers.Unconfined),
             DemoDriver({ PhoneIdentity(35, "Pixel Test", "DE") }, { true }, Dispatchers.Unconfined),
         ),
     )

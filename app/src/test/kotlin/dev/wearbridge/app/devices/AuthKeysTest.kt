@@ -6,6 +6,8 @@ import dev.wearbridge.core.model.SupportLevel
 import dev.wearbridge.core.model.Transport
 import dev.wearbridge.device.xiaomi.XiaomiDevice
 import dev.wearbridge.device.xiaomi.XiaomiModels
+import dev.wearbridge.device.zeppos.ZeppOsDevice
+import dev.wearbridge.device.zeppos.ZeppOsModels
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -90,6 +92,23 @@ class AuthKeysTest {
     fun `models without a key requirement have no key spec`() {
         assertNull(AuthKeys.specFor(model(DeviceFamily.XIAOMI, false)))
         assertNotNull(AuthKeys.specFor(DemoWatch.model))
+    }
+
+    @Test
+    fun `zepp os models ask for the 16-byte key and store it under their own name`() {
+        for (m in ZeppOsModels.ALL) {
+            val spec = assertNotNull(AuthKeys.specFor(m), m.id)
+            assertEquals(listOf(ZeppOsDevice.AUTH_KEY_SECRET), spec.secretNames)
+            assertFalse(spec.numeric)
+        }
+        val spec = AuthKeys.specFor(ZeppOsModels.ALL.first())!!
+        val v = assertNotNull(spec.single("0x00112233445566778899AABBCCDDEEFF"))
+        assertEquals(ZeppOsDevice.AUTH_KEY_SECRET, v.secretName)
+        assertContentEquals(ByteArray(16) { (it * 0x11).toByte() }, v.value)
+        // Never padded or defaulted: a short or odd entry is refused.
+        assertNull(spec.parse("0123456789abcdef"))
+        assertNull(spec.parse("00112233445566778899aabbccddeeff00"))
+        assertNull(spec.parse(""))
     }
 
     @Test

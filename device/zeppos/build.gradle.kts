@@ -21,6 +21,7 @@ tasks.test {
 
 dependencies {
     api(project(":core:protocol"))
+    testImplementation(project(":testing:simulator"))
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)

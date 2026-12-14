@@ -26,11 +26,11 @@ core/storage/           (Android) Room database, DataStore settings, JSON export
 core/ui/                (Android) Material 3 theme and shared Compose components
 device/xiaomi/          (JVM) Xiaomi protocol driver: SPP v1/v2 framing, auth, AES-CCM/CTR,
                          protobuf messages, XiaomiDevice state machine, model catalogue
-device/zeppos/          (JVM) Zepp OS (Huami 2021) protocol core: chunked transport with its
-                         encryption, B-163 key exchange, authentication messages; codecs for
-                         the first services; the model table. The app registers its
-                         detection-only driver (names watches in the scanner, cannot connect).
-testing/simulator/      (JVM) simulated Xiaomi watch and simulated links for tests and the demo
+device/zeppos/          (JVM) Zepp OS (Huami 2021): chunked transport with its encryption,
+                         B-163 key exchange, authentication, service codecs, the model table,
+                         ZeppOsChannel (transport over GattLink) and ZeppOsDevice (driver)
+testing/simulator/      (JVM) simulated Xiaomi and Zepp OS watches and simulated links for tests
+                         and the demo
 ```
 
 Dependency rules (enforced by module boundaries):
@@ -361,3 +361,22 @@ unknown (KNOWN_LIMITATIONS BLE-6), so WearBridge follows the only flow known to 
 It is stored like the key, as a separate secret (`xiaomi_user_id`) in `KeystoreSecretStore`. The
 pairing screen asks for what `XiaomiModels.credentialFor` names, and clears both secret names
 before storing, so a credential of the other kind never lingers.
+
+### ADR-015 Zepp OS capabilities come from the watch's services list
+**Decision:** `ZeppOsDevice` waits for the services list before reporting `Ready`, and its
+capabilities are the model's capabilities that the list (and, for time and live heart rate, the
+GATT characteristics) back. Until then, and after a disconnection, it offers none. The 21 Zepp OS
+models share one capability set, because none of Gadgetbridge's coordinators overrides the
+features WearBridge implements.
+**Why:** Gadgetbridge initialises only the services a watch lists and decides encryption per
+listed endpoint, so the list is the watch's own statement of what it supports. Gadgetbridge marks
+the watch ready before the list arrives; WearBridge does not, so the UI never offers a feature the
+watch turns out not to have, and every message to an encrypted endpoint is encrypted from the
+first. Cost: a watch that never sends the list cannot be used (KNOWN_LIMITATIONS ZEPP-5).
+**Alternatives:** per-model capability tables (Gadgetbridge has none that differ for these
+features, so they would be guesses); offering features before the list (messages could go out in
+clear to endpoints the watch wants encrypted).
+**Testing:** `SimulatedZeppOsWatch` lives in `testing/simulator`, like the Xiaomi simulators. It
+reuses the transport and auth codecs (checked separately against independent vectors) and records
+every deviation from Gadgetbridge's behaviour in `violations`, which the end-to-end tests assert
+is empty.

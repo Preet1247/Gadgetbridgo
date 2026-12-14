@@ -6,6 +6,13 @@ Versions follow semantic versioning once the first release is tagged.
 ## [Unreleased] — 0.1.0 development
 
 ### Added
+- **Zepp OS watches can be paired (simulator-tested):** the 21 Amazfit and Mi Band 7 models
+  Gadgetbridge supports now connect with the user's 16-byte auth key and offer battery, device
+  information, time, notifications and their dismissal, calls, alarms, live heart rate with live
+  steps, music control, find watch and find phone. The features shown are those the watch lists in
+  its services list. Tested against a new simulated Zepp OS watch only (28 end-to-end tests); not
+  hardware-verified; no activity, sleep or workout history (KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9).
+- CI prints the lint report in its log.
 - **Xiaomi over BLE (simulator-tested):** the 9 BLE-only Xiaomi models (Smart Band 8, 8 Active,
   7 Pro, Redmi Smart Band 2 and Pro, Redmi Watch 2 and 2 Lite, Mi Watch Lite, Mi Watch Color Sport)
   can be paired and used with the same features as the SPP models, through a new BLE transport
@@ -25,7 +32,8 @@ Versions follow semantic versioning once the first release is tagged.
   characters removed and the body is cut at 512 characters without splitting a character.
 - **Zepp OS live heart rate, steps and music codecs** (`device/zeppos/services/`), no driver yet.
 - **Zepp OS watches are recognised in the scanner:** the 21 models Gadgetbridge supports appear as
-  "Detected only" instead of not at all. They cannot be paired yet.
+  "Detected only" instead of not at all. They cannot be paired yet. *(Superseded the same day:
+  they can now be paired, see above.)*
 - **Pairing refuses recognised-only models** before touching a device saved at the same address,
   and a driver that fails to create a device no longer leaves the address marked as pairing.
 - **Core (JVM):** domain model with capability-based device abstraction and support levels;
@@ -114,7 +122,12 @@ Versions follow semantic versioning once the first release is tagged.
   characteristics of the five Xiaomi services; UUID set 4 has its own base; GB never sends the
   BLE chunks the watch asks for again; the BLE counter restarts at 1 after authentication; Zepp OS
   encryption per service comes only from the services list (the constructor default is ignored).
-  Recorded in REVERSE_ENGINEERING_REPORT §5 #14–18.
+  Recorded in REVERSE_ENGINEERING_REPORT §5 #14–18. GB does not request an MTU when a Huami
+  watch announces one (the call is commented out), #19.
+- The first Android CI build failed to compile the app: `core:storage` hid Room and DataStore
+  types its public API uses (now `api` dependencies). Lint then failed on one unhandled
+  `SecurityException` from updating the connection notification after the notification permission
+  is revoked.
 
 ### Security
 - The "Replace authentication key" field hides the key and uses a password keyboard (L1).
@@ -122,4 +135,6 @@ Versions follow semantic versioning once the first release is tagged.
 - Exports warn that they are plain JSON containing health data and MAC addresses (I5).
 
 ### Not yet verified
-- Android build with AGP (see KNOWN_LIMITATIONS L2) and any physical hardware (L1).
+- Any physical hardware (KNOWN_LIMITATIONS L1). *Superseded: "Android build with AGP (L2)": since
+  2026-12-14 CI compiles the app, runs its 47 unit tests and lint, and assembles debug and release
+  APKs; the APKs have not been installed on a phone.*

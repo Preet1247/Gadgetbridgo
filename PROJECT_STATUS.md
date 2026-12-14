@@ -1,17 +1,20 @@
 # Project status
 
-_Last updated: 2026-12-14 (parser fuzz tests; BLE transport in progress)_
+_Last updated: 2026-12-14 (Zepp OS driver; first green Android CI build)_
 
 ## Summary
 
 WearBridge has a complete source-level reverse-engineering record of Gadgetbridge. It has a
-tested pure-Kotlin protocol core with a Xiaomi driver over SPP and, since 2026-12-14, BLE (21
-Xiaomi models): authentication, notifications, calls, alarms, music, find device and phone,
-realtime heart rate, and activity and sleep history sync. All of it is verified against a simulator and independent crypto vectors, not hardware.
-The Android app (Compose UI, Bluetooth links, storage, services) is written and type-checked.
-Every high and medium audit finding is fixed. **Two blockers** prevent going further: GitHub push
-access, which CI needs to build the APK, and **physical hardware**, which any support claim
-beyond "simulator-tested" needs.
+tested pure-Kotlin protocol core with two drivers. Xiaomi over SPP and BLE (21 models):
+authentication, notifications, calls, alarms, music, find device and phone, realtime heart rate,
+and activity and sleep history sync. Zepp OS over BLE (21 Amazfit / Mi Band 7 models, since
+2026-12-14): authentication, battery, time, notifications, calls, alarms, live heart rate and steps,
+music, find device and phone, with no history yet. All of it is verified against simulators and
+independent crypto vectors, not hardware.
+The Android app (Compose UI, Bluetooth links, storage, services) builds in CI: unit tests, lint
+and debug and release APKs pass (first green run 2026-12-14). Every high and medium audit finding
+is fixed. **One blocker** remains for any support claim beyond "simulator-tested": **physical
+hardware**. *Superseded: push access (403) was the other blocker until 2026-12-14.*
 
 ## Team and assignments
 
@@ -41,58 +44,59 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Xiaomi BLE transport for the 9 BLE-only models (worker W2, reviewed by the lead: GB citations and UUIDs re-checked, code read in full); app credential entry for the user ID and bonding of BLE models | 53 driver tests against a new BLE simulator, 5 new app tests |
 | Xiaomi activity and sleep history sync (daily details v1–4, sleep stages v2) | 30 driver tests (sync, transfer, parsers, file ids) + 5 DeviceManager tests |
 | Robustness against malformed watch input (audit H1, M4) | 5 tests, including 800 random commands over SPP v1 and v2 |
+| Zepp OS driver (`ZeppOsDevice`, `ZeppOsChannel`) over `GattLink`: GB's connection order, capabilities from the services list (ADR-015), per-endpoint encryption, MTU handling, battery, time, notifications, calls, alarms, live heart rate and steps, music, find device and phone; `SimulatedZeppOsWatch`; app key entry; models `SIMULATOR_TESTED` | 28 end-to-end tests against the simulator (three deliberate breakages each caught), 1 app test |
 | Zepp OS protocol core (`device/zeppos`): chunked transport and encryption, B-163 key exchange, auth messages; codecs for services list, connection, battery, time, find device, notifications, calls, alarms, live heart rate, steps and music; model table | 45 tests against OpenSSL and Python vectors and hand-assembled bytes; no driver, no device |
 | Parser fuzz tests: every parser that reads watch data, seeded random input | 10 tests, about 40,000 inputs; found and fixed audit L21 (a decades-long night from a corrupt sleep header) |
 | Simulated Xiaomi watch with fault injection and activity files | used by the end-to-end, sync, robustness and DeviceManager tests |
-| Android Bluetooth layer (RFCOMM, GATT queue, scanner, bonding, adapter state) | type-checked |
-| Keystore secret store | type-checked |
-| Room storage, DataStore settings, export/import (streamed, validated); demo data hidden where real data exists | type-checked; changed SQL run on SQLite; 5 Robolectric tests written (not run) |
-| Compose UI: Home, Devices (scan/pair/detail/alarms/activity sync), Health (incl. sleep nights), Notifications, Settings, Privacy dashboard, Protocol log, About | type-checked |
+| Android Bluetooth layer (RFCOMM, GATT queue, scanner, bonding, adapter state) | compiled in CI; not run on a phone |
+| Keystore secret store | compiled in CI; not run on a phone |
+| Room storage, DataStore settings, export/import (streamed, validated); demo data hidden where real data exists | Room queries validated by KSP in CI; 5 Robolectric tests pass in CI |
+| Compose UI: Home, Devices (scan/pair/detail/alarms/activity sync), Health (incl. sleep nights), Notifications, Settings, Privacy dashboard, Protocol log, About | compiled and linted in CI; never displayed on a phone |
 | DeviceManager (one loop per device, backoff, Bluetooth-off handling, user-initiated reconnect, persistence, activity sync) | 17 tests against the simulator |
 | Notification bridge without phone/contacts permissions | 8 rule tests |
 | Permission-minimal manifest (9 permissions, no INTERNET) | PERMISSIONS_AUDIT.md; CI guard |
-| Independent audit and fixes | SECURITY_AUDIT.md §5: all high and medium fixed; open: L20 (schema export, needs AGP), I11 (CI action SHAs, needs GitHub lookup) |
-| CI workflow | `.github/workflows/android.yml` (not yet run) |
+| Independent audit and fixes | SECURITY_AUDIT.md §5: all high and medium fixed; open: L20 (schema JSON, CI now prints it), I11 (CI action SHAs) |
+| CI workflow and first Android build | `.github/workflows/android.yml`: green since run 49377986446 (`5592aad`) after two fixes (`core:storage` api dependencies, one lint error) |
 | Documentation set | README, ARCHITECTURE, PERMISSIONS_AUDIT, SECURITY_AUDIT, BLUETOOTH_PROTOCOLS, REVERSE_ENGINEERING_REPORT, DEVICE_COMPATIBILITY, TESTING_REPORT, KNOWN_LIMITATIONS, ROADMAP, CHANGELOG, CLAUDE.md, RELEASE |
 
 ## In progress
 
 | Task | Worker | Notes |
 |---|---|---|
-| Zepp OS driver over `GattLink` (GATT setup, auth, first services) with a GATT fake in its tests | Lead | Codecs done; models stay `DETECTION_ONLY` until the driver is tested. |
+| Next CI run: read the lint warnings and the Room schema it prints; commit the schema (L20) | Lead | |
 
 ## Pending
 
-1. First AGP build in CI: fix Room/KSP, resource and lint issues it finds; commit the Room schema (L20).
+1. ~~First AGP build in CI~~ done 2026-12-14; remaining: commit the Room schema (L20), review lint warnings.
 2. Hardware tests (TESTING_REPORT §5, now including activity sync and the volume key), starting with an SPP Xiaomi model.
 3. Smart Band 10/11/11 Pro confirmation with a real device.
 4. Hardware check of the Xiaomi BLE path: MTU, bonding (BLE-6), the encrypted-set handshake at low MTU (BLE-2), `AndroidGattLink` with `autoConnect = false`.
 5. More activity file types (daily summary, sleep details, manual samples, workouts) and a "keep unparsed files on the watch" setting.
 6. Compose UI tests; battery and performance measurement.
-7. Zepp OS driver on top of the new protocol core: GATT setup, services (notifications, alarms, battery, time), simulator, end-to-end tests. Starts after the Xiaomi BLE transport, so both use the same simulated GATT link.
+7. ~~Zepp OS driver~~ done 2026-12-14. Next for Zepp OS: hardware check (ZEPP-3/4/9), then activity and sleep history (ZEPP-1).
 8. Pin CI actions to commit SHAs (I11).
 
 ## Test results
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 188 / 188 passed |
-| App unit tests (JVM harness) | 42 / 42 passed |
-| Android type-check | 0 errors |
-| Robolectric storage | not run (needs AGP) |
+| JVM (`jvmTests`) | 216 / 216 passed (here and in CI) |
+| App unit tests (JVM harness) | 43 / 43 passed |
+| Android unit tests in CI (app + Robolectric storage) | 47 / 47 passed (run 49377986446; before the Zepp OS key test) |
+| Lint, APK assembly, no-INTERNET check (CI) | passed |
 | Hardware | none |
 
 ## Blockers
 
 | Blocker | Effect | Owner / fix |
 |---|---|---|
-| `git push` returns 403: the Claude GitHub App has no access to the repository | Work is committed locally only; CI cannot run; no APK | Repository owner: install the Claude GitHub App for the repository, or reconnect GitHub in claude.ai settings |
-| Google Maven unreachable from the sandbox | No local AGP build | CI on GitHub (after push) |
+| Google Maven unreachable from the sandbox | No local AGP build; Android errors surface only in CI | CI on GitHub |
+| *Resolved 2026-12-14:* `git push` returned 403 | *Was: work committed locally only, no CI* | *Push access granted; CI runs on every push* |
 | No physical wearable | No hardware verification; Band 10/11 stay inferred | Tester with their own device |
 
 ## Dependencies
 
-* The APK and release depend on CI, which depends on push access.
+* The APK and release depend on CI (running since 2026-12-14).
 * Raising any support level depends on hardware tests.
 * Activity sync on hardware depends on SPP basics working on hardware first.
 
@@ -112,3 +116,5 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Codecs for those Zepp OS services (`device/zeppos/services`), 12 tests; Zepp OS module now 32 tests. |
 | 2026-12-14 | Zepp OS watches (21 models from GB) are recognised in the scanner and shown as "Detected only"; pairing them is refused. |
 | 2026-12-14 | Xiaomi BLE transport reviewed and integrated: the 9 BLE-only Xiaomi models are `SIMULATOR_TESTED`. Pairing asks for the user ID on clear-text watches and bonds BLE models first (ADR-014). Doc corrections from the worker's review, checked against GB. |
+| 2026-12-14 | Push access restored; first Android CI builds. Fixed the app compile (`core:storage` api dependencies) and one lint error; run 49377986446 all green: 47 Android unit tests, lint, debug and release APKs, no `INTERNET`. |
+| 2026-12-14 | Zepp OS driver: `ZeppOsDevice` and `ZeppOsChannel`, `SimulatedZeppOsWatch`, 28 end-to-end tests; the 21 Zepp OS models are `SIMULATOR_TESTED` (ADR-015, KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9). JVM 216/216, app 43/43. Doc correction #19 (GB does not request an MTU on a Huami announcement). |

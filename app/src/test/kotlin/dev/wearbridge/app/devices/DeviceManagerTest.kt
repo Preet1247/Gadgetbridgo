@@ -10,6 +10,11 @@ import dev.wearbridge.core.model.NotificationFeature
 import dev.wearbridge.core.model.ProtocolEvent
 import dev.wearbridge.core.model.SecretProvider
 import dev.wearbridge.core.model.SupportLevel
+import dev.wearbridge.core.model.DeviceFamily
+import dev.wearbridge.core.model.DeviceModel
+import dev.wearbridge.core.model.Transport
+import dev.wearbridge.core.model.WearableDevice
+import dev.wearbridge.core.protocol.driver.DeviceDriver
 import dev.wearbridge.core.protocol.driver.DeviceRegistry
 import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.engine.ReconnectPolicy
@@ -40,6 +45,20 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** In-memory [DeviceStore] that records what the manager persisted. */
+/** A driver whose devices cannot be created, as a driver without support for a model behaves. */
+private object RefusingDriver : DeviceDriver {
+    override val family = DeviceFamily.HUAWEI
+    override val models = listOf(
+        DeviceModel(
+            id = "refusing_model", displayName = "Refusing", family = DeviceFamily.HUAWEI, namePattern = Regex("^Refusing$"),
+            transports = listOf(Transport.BLE), requiresAuthKey = false, supportLevel = SupportLevel.INFERRED, capabilities = emptySet(),
+        ),
+    )
+
+    override fun create(address: String, model: DeviceModel, deps: DriverDependencies): WearableDevice =
+        throw DeviceException(ConnectionError.Unsupported("refused (test driver)"))
+}
+
 private class FakeStore : DeviceStore {
     val devices = MutableStateFlow<List<DeviceEntity>>(emptyList())
     val heartRates = mutableListOf<Int>()
@@ -97,7 +116,7 @@ class DeviceManagerTest {
             clock = { 1_750_000_000_000L + testScheduler.currentTime },
             zone = { ZoneId.of("UTC") },
         )
-        val registry = DeviceRegistry(listOf(ZeppOsDriver(), DemoDriver({ PhoneIdentity(35, "Pixel Test", "DE") }, { true }, dispatcher)))
+        val registry = DeviceRegistry(listOf(ZeppOsDriver(dispatcher), RefusingDriver, DemoDriver({ PhoneIdentity(35, "Pixel Test", "DE") }, { true }, dispatcher)))
         val manager = DeviceManager(
             scope = backgroundScope,
             registry = registry,
@@ -141,7 +160,8 @@ class DeviceManagerTest {
         val f = fixture()
         f.pair()
         runCurrent()
-        val e = assertFailsWith<DeviceException> { f.manager.pair(address, ZeppOsModels.ALL.first(), "Watch") { } }
+        val recognisedOnly = ZeppOsModels.ALL.first().copy(supportLevel = SupportLevel.DETECTION_ONLY)
+        val e = assertFailsWith<DeviceException> { f.manager.pair(address, recognisedOnly, "Watch") { } }
         assertIs<ConnectionError.Unsupported>(e.error)
         runCurrent()
         assertEquals("My band", f.store.devices.value.single().alias)
@@ -152,8 +172,7 @@ class DeviceManagerTest {
     fun `a driver that cannot create the device fails pairing and stores nothing`() = runTest {
         val f = fixture()
         // Not marked detection-only, so it gets past the first check and the driver itself refuses.
-        val model = ZeppOsModels.ALL.first().copy(supportLevel = SupportLevel.INFERRED)
-        val e = assertFailsWith<DeviceException> { f.manager.pair(address, model, "Watch") { } }
+        val e = assertFailsWith<DeviceException> { f.manager.pair(address, RefusingDriver.models.single(), "Watch") { } }
         assertIs<ConnectionError.Unsupported>(e.error)
         runCurrent()
         assertTrue(f.store.devices.value.isEmpty())

@@ -25,9 +25,9 @@ the user. A level is never raised without evidence.
 | `SupportLevel` | Meaning (from the code's KDoc) | Models today |
 |---|---|---|
 | `HARDWARE_VERIFIED` | Verified on physical hardware, with documented firmware and Android versions. Requires a row in section 6. | **none** |
-| `SIMULATOR_TESTED` | Implemented from source-level protocol analysis and tested only against the simulator. | 21 Xiaomi models: 12 over Bluetooth Classic (SPP), 9 over BLE (since 2026-12-14) |
+| `SIMULATOR_TESTED` | Implemented from source-level protocol analysis and tested only against the simulator. | 21 Xiaomi models: 12 over Bluetooth Classic (SPP), 9 over BLE (since 2026-12-14). 21 Zepp OS models (since 2026-12-14). |
 | `INFERRED` | Not in the reference source. Discovery name and protocol are *inferred* from sibling models. Connecting is allowed as an explicit experiment; nothing is claimed to work. | Xiaomi Smart Band 10, 11, 11 Pro |
-| `DETECTION_ONLY` | Detected and listed, but no working protocol driver yet. | 21 Zepp OS models (recognised, cannot pair). *Until 2026-12-14 also the 9 Xiaomi BLE-only models (superseded).* |
+| `DETECTION_ONLY` | Detected and listed, but no working protocol driver yet. | none. *Superseded: until 2026-12-14 the 21 Zepp OS models and the 9 Xiaomi BLE-only models.* |
 | `SIMULATED` | Simulated device, for demos and tests. Never talks to real hardware. | WearBridge Demo Watch |
 
 ## 2. Legend
@@ -148,14 +148,41 @@ feature:
 | Find device / find phone | `features reach the watch…` / `watch initiated events…` (start, then phone-found) | v1 / v2 |
 | Link loss, reconnect | `dropped link after ready…`; app `DeviceManagerTest` backoff tests | v2 |
 | Discovery | `discovery matches gadgetbridge name patterns` (Band 9, 9 Pro, 10, Redmi Watch 3 Active, Watch S3 eSIM; rejects lower-case hex) | – |
-| Detection only | `detection only models refuse to connect and expose no features` (a Band 8 entry downgraded to `DETECTION_ONLY`, since no Xiaomi model is detection-only any more); Zepp OS `ZeppOsModelsTest` and app `DeviceManagerTest` (recognised-only models are refused) | – |
+| Detection only | `detection only models refuse to connect and expose no features` (a Band 8 entry downgraded to `DETECTION_ONLY`, since no Xiaomi model is detection-only any more); app `DeviceManagerTest` (a recognised-only model is refused; a Zepp OS entry downgraded for the test) | – |
 | BLE transport (9 BLE-only models) | `XiaomiBleEndToEndTest` (all five UUID sets, encrypted and clear-text handshakes, features, activity sync, link loss), `XiaomiBleTransportTest` (chunking, acks, NACKs, resend, MTU restart, timeouts), `XiaomiBleRobustnessTest` (malformed packets), `ble/XiaomiBlePacketTest`, `ble/XiaomiBleUuidsTest` | BLE |
 
-### 3.2 Other families (not implemented)
+### 3.2 Zepp OS (simulator-tested) and other families (not implemented)
+
+**Zepp OS (simulator-tested since 2026-12-14).** `ZeppOsDevice` drives all 21 models GB lists over
+BLE: the chunked transport on `0x0016`/`0x0017`, the B-163 authentication with the user's auth key,
+then GB's initialisation (time, device information, MTU and battery requests, services list). It is
+tested only against `SimulatedZeppOsWatch` (testing/simulator), which plays the watch's side as GB's
+code expects it; no real watch has been connected. Every model gets the same capabilities because
+none of GB's 21 coordinators overrides them; at connection they shrink to the endpoints the watch
+lists in its services list, so a watch without, say, the alarm endpoint shows no alarm feature.
+Pairing bonds first, as GB does for these models (`getBondingStyle` = `REQUIRE_KEY`). Limitations:
+KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9.
+
+| Feature | Test (`ZeppOsEndToEndTest`) |
+|---|---|
+| Pair, authenticate, info, battery | `connects in Gadgetbridge's order…`; wrong key, missing key, silent watch, missing services list |
+| Capabilities from the services list | `capabilities shrink to the endpoints and characteristics the watch has` |
+| Encryption per endpoint | `endpoints are encrypted exactly as listed, and only after the list` |
+| MTU and chunk size | announced below the link MTU, above it, below 23, none |
+| Time | `time sync writes the current time characteristic of GB's services` |
+| Notifications, calls | `notifications, removals and calls…`, `a notification dismissed on the watch…` |
+| Alarms | `alarms take free slots, can be edited and deleted`, all 10 slots used |
+| HR realtime, steps | `live heart rate is kept alive every second and stopped with live steps` |
+| Music | `music state goes out and buttons come back` |
+| Find device / find phone | `find the watch, and the watch finds the phone` |
+| Malformed input, link loss | `malformed traffic is dropped…`, `a lost link fails the device…` |
+| Logging | `nothing logged reveals the key, and auth traffic is secret` |
+
+*Superseded paragraphs (until 2026-12-14, kept for the record):*
 
 `DeviceFamily` in `core/model` has entries for these families, but WearBridge has **no model
 entries, no driver and no simulator** for them. They are not detected during a scan, so no
-`SupportLevel` applies.
+`SupportLevel` applies. *(Still true for Huami legacy, Huawei and Garmin.)*
 
 Zepp OS (since 2026-12-14): the module `device/zeppos` holds the protocol core only, meaning the
 "2021" chunked transport with its encryption, the B-163 key exchange and the authentication
@@ -170,10 +197,15 @@ them as "Detected only"; pairing is refused. Every feature cell of the row stays
 
 | Family | GB support (coordinator) | GB transport | Level | Pair | Battery | Info | Time | Notif. | Calls | Alarms | HR RT | Steps | Sleep | Activity | Music | Find dev. | Find ph. | Weather |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Amazfit / Zepp OS (Mi Band 7, Amazfit Balance, GTR/GTS 3+, …) | yes, 21 entries; `huami/zeppos/ZeppOsCoordinator` subclasses, e.g. `MiBand7Coordinator`, `AmazfitBalanceCoordinator` | BLE | detection only (recognised, cannot pair) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Amazfit / Zepp OS (Mi Band 7, Amazfit Balance, GTR/GTS 3+, …) | yes, 21 entries; `huami/zeppos/ZeppOsCoordinator` subclasses, e.g. `MiBand7Coordinator`, `AmazfitBalanceCoordinator` | BLE | `SIMULATOR_TESTED` (since 2026-12-14; *until then detection only*) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅⁹ | ❌ | ❌ | ✅ | ✅ | ✅¹⁰ | ❌ |
 | Huami legacy (Mi Band 2–6, Bip, GTR/GTS gen 1–2, …) | yes, 34 entries; `huami/HuamiCoordinator` subclasses, e.g. `MiBand6Coordinator` | BLE | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Huawei / Honor | yes, 33 entries; `huawei/HuaweiLECoordinator` or `huawei/HuaweiBRCoordinator` subclasses, e.g. `HuaweiBand6Coordinator`, `HuaweiWatchGT2Coordinator` | BLE (16) or Classic (17) | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Garmin | yes, 55 entries; `garmin/GarminCoordinator` subclasses | BLE | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+
+9. **Zepp OS steps**: only while live heart rate is on, as GB's live screen turns both on together;
+   WearBridge does not send the steps request GB defines but never sends. History (activity, sleep,
+   workouts) is not implemented for Zepp OS (ZEPP-1).
+10. **Zepp OS find phone**: the phone always rings; the watch's "vibrate only" mode is ignored (ZEPP-6).
 
 Entry counts are from [GB_DEVICE_MATRIX.md §1](docs/research/GB_DEVICE_MATRIX.md). Which features
 each of these watches supports *in GB* depends on the model and is often negotiated at runtime;

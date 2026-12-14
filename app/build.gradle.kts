@@ -50,9 +50,9 @@ android {
         abortOnError = true
         // Lint errors fail the build; warnings are reported only (reviewed in SECURITY_AUDIT.md).
         warningsAsErrors = false
-        // Full report in the CI log as well (report artifacts are not always reachable).
+        // Plain-text report, printed in the CI log (report artifacts are not always reachable).
         textReport = true
-        textOutput = file("stdout")
+        textOutput = layout.buildDirectory.file("reports/lint-results-debug.txt").get().asFile
     }
 }
 

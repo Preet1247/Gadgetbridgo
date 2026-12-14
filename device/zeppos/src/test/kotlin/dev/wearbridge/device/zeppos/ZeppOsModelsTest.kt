@@ -1,7 +1,7 @@
 package dev.wearbridge.device.zeppos
 
-import dev.wearbridge.core.model.ConnectionError
-import dev.wearbridge.core.model.DeviceException
+import dev.wearbridge.core.model.Capability
+import dev.wearbridge.core.model.ConnectionState
 import dev.wearbridge.core.model.ProtocolLogSink
 import dev.wearbridge.core.model.ScanCandidate
 import dev.wearbridge.core.model.SecretProvider
@@ -11,25 +11,31 @@ import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.transport.GattLink
 import dev.wearbridge.core.protocol.transport.LinkFactory
 import dev.wearbridge.core.protocol.transport.StreamLink
+import kotlinx.coroutines.Dispatchers
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ZeppOsModelsTest {
-    private val driver = ZeppOsDriver()
+    private val driver = ZeppOsDriver(Dispatchers.Unconfined)
     private fun match(name: String?) = driver.match(ScanCandidate(address = "AA:BB:CC:DD:EE:FF", name = name, rssi = null))
 
     @Test
-    fun everyModelIsDetectionOnlyBleWithAKey() {
+    fun everyModelIsSimulatorTestedBleWithAKeyAndBonding() {
         assertEquals(21, ZeppOsModels.ALL.size)
         assertEquals(ZeppOsModels.ALL.size, ZeppOsModels.ALL.map { it.id }.toSet().size)
         for (m in ZeppOsModels.ALL) {
-            assertEquals(SupportLevel.DETECTION_ONLY, m.supportLevel, m.id)
-            assertTrue(m.capabilities.isEmpty(), m.id)
+            assertEquals(SupportLevel.SIMULATOR_TESTED, m.supportLevel, m.id)
+            assertEquals(ZeppOsModels.CAPABILITIES, m.capabilities, m.id)
             assertEquals(listOf(Transport.BLE), m.transports, m.id)
             assertTrue(m.requiresAuthKey, m.id)
+            assertTrue(m.bondBeforeConnect, m.id)
+        }
+        // Nothing the driver does not implement is claimed.
+        for (c in listOf(Capability.ACTIVITY_SYNC, Capability.SLEEP, Capability.WORKOUTS, Capability.WEATHER, Capability.HEART_RATE, Capability.DEVICE_SETTINGS)) {
+            assertFalse(c in ZeppOsModels.CAPABILITIES, c.name)
         }
     }
 
@@ -60,11 +66,10 @@ class ZeppOsModelsTest {
     }
 
     @Test
-    fun theDriverCannotCreateADevice() {
-        val e = assertFailsWith<DeviceException> {
-            driver.create("AA:BB:CC:DD:EE:FF", ZeppOsModels.ALL.first(), unusedDeps)
-        }
-        assertTrue(e.error is ConnectionError.Unsupported)
+    fun creatingADeviceOpensNothing() {
+        val device = driver.create("AA:BB:CC:DD:EE:FF", ZeppOsModels.ALL.first(), unusedDeps)
+        assertTrue(device is ZeppOsDevice)
+        assertEquals(ConnectionState.Disconnected, device.connectionState.value)
     }
 
     /** Fails the test if the driver opens a link or asks for a key. */

@@ -8,7 +8,7 @@ and their resolution. Gadgetbridge's own security analysis, used as input, is in
 
 | Asset | Where | Sensitivity |
 |---|---|---|
-| Device pairing keys (Xiaomi 16-byte auth key) | `KeystoreSecretStore` | **Secret**: anyone holding the key can impersonate the phone to the wearable |
+| Device pairing keys (Xiaomi 16-byte auth key; Zepp OS 16-byte auth key `zeppos_auth_key`, since 2026-12-14) | `KeystoreSecretStore` | **Secret**: anyone holding the key can impersonate the phone to the wearable. The Zepp OS key, the B-163 private key, the shared secret and the session key are zeroed after use; the authentication endpoint is logged as `SECRET` (tested in `ZeppOsEndToEndTest`) |
 | Xiaomi user ID for clear-text BLE watches (ASCII digits, since 2026-12-14) | `KeystoreSecretStore` (`xiaomi_user_id`) | **Secret**: it authenticates the phone to those watches (X7). Never logged (the handshake is logged as `SECRET`), exported or shown after entry; `CredentialValue.toString()` is redacted |
 | Session keys, nonces | Memory only, inside `XiaomiSppChannel` | Secret, short-lived |
 | Health data (heart rate, steps, sleep) | Room database | Personal / special category |

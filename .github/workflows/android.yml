@@ -68,6 +68,22 @@ jobs:
       - name: Lint
         if: ${{ !cancelled() }}
         run: ./gradlew :app:lintDebug --stacktrace
+      - name: Print lint report
+        if: ${{ !cancelled() }}
+        run: cat app/build/reports/lint-results-debug.txt || echo "no lint text report"
+      - name: Room schema is committed
+        if: ${{ !cancelled() }}
+        run: |
+          # Regenerate even when the code generation is restored from the build cache.
+          ./gradlew -q :core:storage:kspDebugKotlin --rerun :core:storage:copyRoomSchemas
+          changes="$(git status --porcelain -- core/storage/schemas)"
+          if [ -n "$changes" ]; then
+            echo "::warning::Room schema not committed or changed (KNOWN_LIMITATIONS L20):"
+            echo "$changes"
+            find core/storage/schemas -name '*.json' -print -exec cat {} \;
+          else
+            echo "Room schema matches the committed files."
+          fi
       - name: Assemble debug and release APKs
         id: assemble
         if: ${{ !cancelled() }}

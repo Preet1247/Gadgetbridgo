@@ -24,6 +24,7 @@ tasks.test {
 dependencies {
     api(project(":core:protocol"))
     api(project(":device:xiaomi"))
+    api(project(":device:zeppos"))
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)

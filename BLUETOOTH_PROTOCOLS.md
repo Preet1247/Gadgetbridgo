@@ -491,8 +491,9 @@ message instead of a corrupted one, or a stall:
 * Chunk counts must follow each other (GB does not check them).
 * The received size must equal the declared size, and declared sizes are capped at 1 MiB.
 
-Not done: GATT service discovery and characteristic setup, MTU handling, the connection sequence,
-any Zepp OS service (notifications, alarms and so on), a simulator, and a driver.
+*Superseded (2026-12-14, see B1.3):* "Not done: GATT service discovery and characteristic setup,
+MTU handling, the connection sequence, any Zepp OS service (notifications, alarms and so on), a
+simulator, and a driver."
 
 ### B1.2 Zepp OS connection and first services (source reading for the driver, 2026-12-14)
 
@@ -607,8 +608,32 @@ position as 0 and leaves out an unknown duration (GB sends 0xFFFF for both) and 
 16 bits instead of wrapping.
 
 Not read yet: weather, activity fetch, device settings
-(config service). Model detection: GB matches Zepp OS models by Bluetooth name per coordinator;
-the list was not extracted.
+(config service). Model detection: GB matches Zepp OS models by Bluetooth name per coordinator.
+*Superseded: "the list was not extracted"; it is in `ZeppOsModels.kt` (21 models).*
+
+### B1.3 Zepp OS driver in WearBridge (`ZeppOsDevice`, 2026-12-14)
+
+`ZeppOsChannel` runs the chunked transport over a `GattLink`; `ZeppOsDevice` runs the connection
+sequence of B1.2 and the services. Tested against `SimulatedZeppOsWatch` only (28 tests in
+`ZeppOsEndToEndTest`); nothing here has met a real watch.
+
+| Topic | What WearBridge does | GB evidence | Label |
+|---|---|---|---|
+| Service discovery | Looks only in GB's nine registered services (1800, 1801, 180D, 1802, 180A, 1811, FEE0, FEE1, firmware `…1530…`) and takes the first characteristic of each UUID there. Without `0x0016`/`0x0017` the watch is refused. | `H/HuamiSupport.java:352-364`; `J/service/btle/AbstractBTLEDeviceSupport.java:292-334` | CONFIRMED-SOURCE |
+| Notifications | Only `0x0017` at connection; `0x2A37` while live heart rate runs. | `Z/ZeppOsSupport.java:801-811`; `H/HuamiSupport.java:1620-1628` | CONFIRMED-SOURCE |
+| Order | Key exchange, proof, time (`0x2A2B`), device information reads, MTU request, battery request, services list, then the notification capabilities request. | `InitOperation2021.java:181-197`; `Z/ZeppOsSupport.java:1157-1197, 1209-1250`; `Z/services/ZeppOsNotificationService.java:105-107` | CONFIRMED-SOURCE |
+| Ready | After the services list arrives (10 s timeout). GB is ready once it has *requested* the list. | `InitOperation2021.java:192-193` | deliberate difference (ZEPP-5) |
+| Capabilities | Model capabilities that the watch's list (and its characteristics) back: battery `0x0029`, notifications and calls `0x001e`, alarms `0x000f`, live heart rate `0x001d` and `0x2A37`, steps `0x0016`, music `0x001b`, find device and phone `0x001a`, time `0x2A2B`. | "services the watch does not list are not used" (B1.2) | CONFIRMED-SOURCE (GB's per-service initialisation); the mapping is WearBridge's |
+| Encryption | Per the list; flag values other than 0 and 1 count as unencrypted. Before the list everything is in clear; every connection starts with an empty set (GB keeps the previous connection's flags). | `Z/ZeppOsSupport.java:1127-1131`; `ZeppOsServicesService.java:86` | CONFIRMED-SOURCE; reset per connection is WearBridge's (ZEPP-3) |
+| Chunk size | The smaller of the MTU the watch announces (`02 \| mtu-3` on `0x0015`, values under 23 ignored) and the one Android reports. GB takes whichever came last, and on reconnection requests the previous MTU. | `Z/ZeppOsSupport.java:1536-1551`; `H/HuamiSupport.java:2174-2179, 4186-4192, 4249-4263` | CONFIRMED-SOURCE; the minimum is WearBridge's (ZEPP-4) |
+| Acks | A chunk that asks for one is acknowledged on `0x0017`; the watch's acks are logged and ignored. | `H/HuamiSupport.java:2519-2535` | CONFIRMED-SOURCE |
+| Ping | `03` on `0x0015` is answered with `04`. | `Z/ZeppOsSupport.java:1543-1547` | CONFIRMED-SOURCE |
+| Live heart rate | Steps live on (if listed), `0x2A37` notifications on, `04 01`, then `04 02` every second until stopped (`04 00`, notifications off). Readings outside 25-250 bpm are dropped. | `LiveActivityFragment.java:350-355, 368-377`; `Z/ZeppOsSupport.java:394-417, 605-609` | CONFIRMED-SOURCE; the range is WearBridge's |
+| Find phone | `11` from the watch: ack `12 01` at once, then the find-phone event; `13` stops it; the mode `15 xx` is logged. | `Z/ZeppOsSupport.java:1455-1497` | CONFIRMED-SOURCE; no mode, no 1.5 s wait (ZEPP-6) |
+| Alarms | Read on demand (`09` → `0a` list); a new alarm takes the lowest slot free in the watch's list; edits reuse the slot with the create command, as GB does. | `Z/services/ZeppOsAlarmsService.java` | CONFIRMED-SOURCE |
+| Logging | Auth endpoint SECRET; services list, connection and battery PUBLIC; every other endpoint and `0x2A37` PERSONAL. | – | WearBridge policy |
+| Time characteristic location | Found in whichever of GB's services has `0x2A2B`; the simulator puts it in FEE0 and a decoy in 1805 that must not be used. | GB looks only in its registered services | placement INFERRED (ZEPP-4) |
+
 
 ## B2. Huawei / Honor
 

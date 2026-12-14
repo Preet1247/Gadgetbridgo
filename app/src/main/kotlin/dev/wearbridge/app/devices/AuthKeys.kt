@@ -6,6 +6,8 @@ import dev.wearbridge.core.security.KeystoreSecretStore
 import dev.wearbridge.device.xiaomi.XiaomiDevice
 import dev.wearbridge.device.xiaomi.XiaomiModels
 import dev.wearbridge.device.xiaomi.crypto.XiaomiCrypto
+import dev.wearbridge.device.zeppos.ZeppOsDevice
+import dev.wearbridge.device.zeppos.auth.ZeppOsAuth
 
 /** One value to store in the secret store under [secretName]. Wiped by [replaceCredentials]. */
 class CredentialValue(val secretName: String, val value: ByteArray) {
@@ -75,6 +77,13 @@ object AuthKeys {
         parser = { listOfNotNull(hexKey(it), userId(it)) },
     )
 
+    /** Zepp OS: the 16-byte auth key only; WearBridge never falls back to GB's default key. */
+    private val zeppOsKey = AuthKeySpec(
+        label = "Authentication key", noun = "authentication key", placeholder = "32 hex characters",
+        hint = HEX_HINT, numeric = false, secretNames = listOf(ZeppOsDevice.AUTH_KEY_SECRET),
+        parser = { text -> listOfNotNull(ZeppOsAuth.parseAuthKey(text)?.let { CredentialValue(ZeppOsDevice.AUTH_KEY_SECRET, it) }) },
+    )
+
     fun specFor(model: DeviceModel): AuthKeySpec? = when {
         !model.requiresAuthKey -> null
         model.family == DeviceFamily.SIMULATED -> xiaomiKey
@@ -83,6 +92,7 @@ object AuthKeys {
             XiaomiModels.Credential.USER_ID -> xiaomiUserId
             XiaomiModels.Credential.AUTH_KEY_OR_USER_ID -> xiaomiEither
         }
+        model.family == DeviceFamily.HUAMI_ZEPP -> zeppOsKey
         else -> null
     }
 }
