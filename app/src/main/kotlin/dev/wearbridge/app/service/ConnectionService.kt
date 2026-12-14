@@ -56,7 +56,11 @@ class ConnectionService : Service() {
         scope.coroutineContext[kotlinx.coroutines.Job]?.children?.forEach { it.cancel() }
         scope.launch {
             container.deviceManager.devices.collect { list ->
-                runCatching { NotificationManagerCompat.from(this@ConnectionService).notify(AppNotifications.ID_CONNECTION, build(list)) }
+                try {
+                    NotificationManagerCompat.from(this@ConnectionService).notify(AppNotifications.ID_CONNECTION, build(list))
+                } catch (_: SecurityException) {
+                    // Notification permission revoked (Android 13+): the service keeps running without updates.
+                }
             }
         }
         scope.launch {
