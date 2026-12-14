@@ -191,7 +191,7 @@ fun SettingsScreen(padding: PaddingValues, onOpen: (Screen) -> Unit) {
                 )
                 ListItem(
                     headlineContent = { Text("Export data") },
-                    supportingContent = { Text("JSON file you control. Authentication keys are never exported.") },
+                    supportingContent = { Text("Plain JSON with your devices and health history: store it somewhere private. Authentication keys are never exported.") },
                     trailingContent = { TextButton(onClick = { exportLauncher.launch("wearbridge-${LocalDate.now()}.json") }) { Text("Export") } },
                 )
                 ListItem(

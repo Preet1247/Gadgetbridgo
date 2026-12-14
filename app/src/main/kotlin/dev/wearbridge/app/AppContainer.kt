@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 
 /**
  * Manual dependency injection: one object graph for the process. Small enough that a DI framework
@@ -59,8 +61,14 @@ class AppContainer(private val app: Application) {
     val exporter = DataExporter(database)
     val privacy = PrivacyInspector(app, database)
 
+    /**
+     * Region sent in the Xiaomi auth step 3. Mirrors GB, which sends the upper-cased two-letter
+     * *language* code (GB XiaomiAuthService.java:226-227, itself marked "TODO region should be actual
+     * device region?"). GB's value is the one known to work with real devices.
+     */
     private val phoneIdentity = {
-        PhoneIdentity(Build.VERSION.SDK_INT, Build.MODEL ?: "Android", Locale.getDefault().country.ifEmpty { "US" })
+        val language = Locale.getDefault().language.take(2).uppercase(Locale.ROOT).ifEmpty { "EN" }
+        PhoneIdentity(Build.VERSION.SDK_INT, Build.MODEL ?: "Android", language)
     }
     private val use24HourClock = { DateFormat.is24HourFormat(app) }
 
@@ -100,7 +108,13 @@ class AppContainer(private val app: Application) {
                 if (needed) withContext(Dispatchers.Main) { ConnectionService.start(app) }
             }
         }
-        appScope.launch { applyRetention() }
+        appScope.launch {
+            // Retention is a promise: enforce it daily, not only at start-up (the process can run for weeks).
+            while (true) {
+                runCatching { applyRetention() }
+                delay(24 * 60 * 60 * 1000L)
+            }
+        }
     }
 
     /** Deletes samples older than the retention period chosen in settings (0 = keep forever). */
@@ -115,8 +129,11 @@ class AppContainer(private val app: Application) {
         secrets.deleteAllFor(address)
     }
 
-    /** "Delete all data": devices, health history, settings and every stored key. */
-    suspend fun deleteAllData() {
+    /**
+     * "Delete all data": devices, health history, settings and every stored key. Runs to the end even
+     * if the caller is cancelled (for example the user leaves the screen), so nothing is half-deleted.
+     */
+    suspend fun deleteAllData() = withContext(NonCancellable) {
         deviceManager.disconnectAll()
         database.devices().all().forEach { forgetDevice(it.address) }
         withContext(Dispatchers.IO) { database.clearAllTables() }

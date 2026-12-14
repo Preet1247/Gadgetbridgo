@@ -66,7 +66,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.LocalDate
+import java.time.Duration
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 
 data class HomeUi(
     val devices: List<DeviceSnapshot> = emptyList(),
@@ -76,14 +82,25 @@ data class HomeUi(
 )
 
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
-    private val today = LocalDate.now().toEpochDay()
+    /** Today's local epoch day, re-emitted just after each midnight so "today" never goes stale. */
+    private val today: Flow<Long> = flow {
+        while (true) {
+            val now = LocalDateTime.now()
+            emit(now.toLocalDate().toEpochDay())
+            delay(Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay()).toMillis() + 1_000)
+        }
+    }.distinctUntilChanged()
 
     val ui: StateFlow<HomeUi> = combine(
         c.deviceManager.devices,
-        c.database.health().observeDailyStepTotals(today).map { list -> list.firstOrNull { it.epochDay == today }?.steps },
+        today.flatMapLatest { day ->
+            c.database.health().observeDailyStepTotals(day).map { list -> list.firstOrNull { it.epochDay == day }?.steps }
+        },
         c.database.health().observeLatestHeartRate(),
-        c.database.health().observeSleepSince(System.currentTimeMillis() / 1000 - 36 * 3600).map { spans ->
-            spans.filter { it.stage != SleepStage.AWAKE.name }.sumOf { it.endEpochSec - it.startEpochSec }.takeIf { it > 0 }
+        today.flatMapLatest {
+            c.database.health().observeSleepSince(System.currentTimeMillis() / 1000 - 36 * 3600).map { spans ->
+                spans.filter { it.stage != SleepStage.AWAKE.name }.sumOf { it.endEpochSec - it.startEpochSec }.takeIf { it > 0 }
+            }
         },
     ) { devices, steps, hr, sleep -> HomeUi(devices, steps, hr, sleep) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUi())

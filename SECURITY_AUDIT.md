@@ -90,13 +90,13 @@ no change).
 | L5 | Turning auto-connect off does not stop a running reconnect loop | Open |
 | L6 | `disconnect()` changes the loop without the structure lock | Open |
 | L7 | Removed devices are not disposed (their own scope lives on) | Open |
-| L8 | Retention pruning runs only at start-up and on change | Open |
-| L9 | "Delete all data" can be cancelled partway when leaving the screen | Open |
+| L8 | Retention pruning runs only at start-up and on change | **Fixed**: runs daily |
+| L9 | "Delete all data" can be cancelled partway when leaving the screen | **Fixed**: runs under `NonCancellable` |
 | L10 | Track and artist were sent to the watch with no setting | **Fixed** (`0e6f4b1`): new setting, off by default |
 | L11 | "Steps today" adds the demo watch's steps to real ones | Open |
-| L12 | Home's "today" is computed once per ViewModel | Open |
+| L12 | Home's "today" is computed once per ViewModel | **Fixed**: re-emitted after each midnight |
 | L13 | MediaPlayer leaked when the find-phone sound cannot be prepared | **Fixed** (`0e6f4b1`) |
-| L14 | Region sent during auth differs from GB (country vs upper-cased language) | Open: needs GB comparison |
+| L14 | Region sent during auth differs from GB (country vs upper-cased language) | **Fixed**: now matches GB (`XiaomiAuthService.java:226-227`, which GB itself marks TODO) |
 | L15 | Dispatcher subscription could miss the first inbound frames (PLAUSIBLE) | Open |
 | L16 | A late GATT callback could complete the next operation of the same kind | **Fixed** (`0e6f4b1`): a timeout now drops the connection |
 | L17 | Keystore key creation not synchronised | **Fixed** (`0e6f4b1`) |
@@ -112,7 +112,7 @@ no change).
 | I2 | SPP v1 inbound CCM uses nonce counter 0 for every message (protocol property, same as GB) | Accepted, see X4 |
 | I3 | Plaintext command frames accepted after the session is encrypted (same as GB) | Accepted for compatibility; revisit after hardware tests |
 | I4 | README "Backups" row did not mention device-to-device transfer of health data | **Fixed** (`0e6f4b1`) |
-| I5 | Exports are plaintext JSON with MAC addresses and health data | Open: add a warning in the export UI |
+| I5 | Exports are plaintext JSON with MAC addresses and health data | **Fixed**: the export row warns about it |
 | I6 | CI release build signed with the debug key | Accepted (documented in docs/RELEASE.md) |
 | I7, I8, I9 | Permissions, log hygiene, constant-time comparisons: checked and sound | — |
 | I10 | No SPDX headers in source files | Accepted; licence in LICENSE, README and About screen |
