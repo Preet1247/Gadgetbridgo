@@ -29,6 +29,7 @@ import dev.wearbridge.core.model.RealtimeHeartRateFeature
 import dev.wearbridge.core.model.Sensitivity
 import dev.wearbridge.core.model.SupportLevel
 import dev.wearbridge.core.model.TimeSyncFeature
+import dev.wearbridge.core.model.Transport
 import dev.wearbridge.core.model.WearNotification
 import dev.wearbridge.core.model.WearableDevice
 import dev.wearbridge.core.protocol.driver.DriverDependencies
@@ -72,15 +73,22 @@ import kotlin.reflect.KClass
 data class PhoneIdentity(val apiLevel: Int, val name: String, val region: String)
 
 /**
- * Xiaomi protobuf-protocol device over Bluetooth Classic SPP.
+ * Xiaomi protobuf-protocol device over Bluetooth Classic SPP ([XiaomiSppChannel]) or BLE
+ * ([XiaomiBleChannel]). Models that only list [Transport.BLE] use BLE; every other model, including
+ * those Gadgetbridge can drive over either transport, uses SPP.
  *
- * Authentication (Gadgetbridge XiaomiAuthService, verified by known-answer tests):
+ * Encrypted authentication (SPP, and the encrypted BLE UUID set; Gadgetbridge XiaomiAuthService,
+ * verified by known-answer tests):
  *  1. phone -> (1,26) Auth.phoneNonce{16 random bytes}
  *  2. watch -> (1,26) Auth.watchNonce{nonce, hmac}
  *  3. keys = HKDF-SHA256(salt = phoneNonce||watchNonce, ikm = authKey, "miwear-auth", 64);
  *     check hmac == HMAC(decKey, watchNonce||phoneNonce) (constant time)
  *  4. phone -> (1,27) Auth.authStep3{HMAC(encKey, phoneNonce||watchNonce), CCM(encKey, AuthDeviceInfo)}
  *  5. watch -> (1,27) => authenticated; further commands are encrypted.
+ *
+ * Clear-text authentication (the other BLE UUID sets, GB XiaomiAuthService.java:99-111, 148-158):
+ *  phone -> (1,5) Auth.userId; watch -> (1,5) Auth.status, 1 = authenticated; traffic stays plaintext.
+ *  The user id is the numeric id stored under [USER_ID_SECRET].
  */
 class XiaomiDevice(
     override val address: String,
@@ -112,7 +120,7 @@ class XiaomiDevice(
 
     private val pending = PendingRequests<Pair<Int, Int>, XiaomiCommand>()
     private val lifecycle = Mutex()
-    private var channel: XiaomiSppChannel? = null
+    private var channel: XiaomiChannel? = null
     private var dispatcher: Job? = null
     private var linkWatcher: Job? = null
 
@@ -152,16 +160,26 @@ class XiaomiDevice(
         if (model.supportLevel == SupportLevel.DETECTION_ONLY) {
             fail(ConnectionError.Unsupported(model.notes))
         }
-        // The key copy is zeroed on every path, including failures and cancellation (audit L3).
+        // Credential copies are zeroed on every path, including failures and cancellation (audit L3).
         var authKey: ByteArray? = null
+        var userId: ByteArray? = null
         try {
             _state.value = ConnectionState.Connecting
-            val key = deps.secrets.secret(address, AUTH_KEY_SECRET) ?: fail(ConnectionError.AuthKeyMissing())
-            authKey = key
-            if (key.size != XiaomiCrypto.AUTH_KEY_LENGTH) fail(ConnectionError.AuthKeyMissing("Stored key has wrong length"))
+            val ble = usesBle(model)
+            authKey = deps.secrets.secret(address, AUTH_KEY_SECRET)
+            // Which handshake a BLE watch needs is only known after service discovery, so either
+            // credential is accepted up front (GB XiaomiCoordinator.validateAuthKey accepts both).
+            if (ble) userId = deps.secrets.secret(address, USER_ID_SECRET)
+            val key = authKey
+            if (key == null && userId == null) fail(ConnectionError.AuthKeyMissing())
+            if (key != null && key.size != XiaomiCrypto.AUTH_KEY_LENGTH) fail(ConnectionError.AuthKeyMissing("Stored key has wrong length"))
 
-            val ch = XiaomiSppChannel(deps.links.stream(address), scope, deps.log, deps.clock,
-                verifyMac = model.id !in XiaomiModels.skipMacCheck)
+            val verifyMac = model.id !in XiaomiModels.skipMacCheck
+            val ch: XiaomiChannel = if (ble) {
+                XiaomiBleChannel(deps.links.gatt(address), scope, deps.log, deps.clock, verifyMac = verifyMac)
+            } else {
+                XiaomiSppChannel(deps.links.stream(address), scope, deps.log, deps.clock, verifyMac = verifyMac)
+            }
             channel = ch
             // UNDISPATCHED: subscribed before open() returns, so no early reply is missed (audit L15).
             dispatcher = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -175,8 +193,14 @@ class XiaomiDevice(
             ch.open()
 
             _state.value = ConnectionState.Authenticating
-            authenticate(ch, key)
-            key.fill(0)
+            when (ch.authMode) {
+                XiaomiAuthMode.ENCRYPTED -> authenticate(ch, key
+                    ?: fail(ConnectionError.AuthKeyMissing("This watch uses the encrypted handshake, which needs the 32-hex-digit key")))
+                XiaomiAuthMode.PLAINTEXT -> authenticatePlaintext(ch, userId
+                    ?: fail(ConnectionError.AuthKeyMissing("This watch uses the clear-text handshake, which needs the numeric user ID")))
+            }
+            key?.fill(0)
+            userId?.fill(0)
 
             _state.value = ConnectionState.Initializing
             initialize()
@@ -202,6 +226,7 @@ class XiaomiDevice(
             throw DeviceException(err, e)
         } finally {
             authKey?.fill(0)
+            userId?.fill(0)
         }
     }
 
@@ -220,7 +245,7 @@ class XiaomiDevice(
      * After the device is ready, a drop of the RFCOMM link (out of range, Bluetooth toggled) must be
      * reported as [ConnectionError.LinkLost] so the connection manager can schedule a reconnect.
      */
-    private fun watchLink(ch: XiaomiSppChannel) {
+    private fun watchLink(ch: XiaomiChannel) {
         linkWatcher = scope.launch {
             ch.linkState.first { it == LinkState.DISCONNECTED }
             // Handle in a separate coroutine: teardown() cancels this watcher.
@@ -249,7 +274,7 @@ class XiaomiDevice(
 
     private fun fail(error: ConnectionError): Nothing = throw DeviceException(error)
 
-    private suspend fun authenticate(ch: XiaomiSppChannel, authKey: ByteArray) {
+    private suspend fun authenticate(ch: XiaomiChannel, authKey: ByteArray) {
         val phoneNonce = ByteArray(XiaomiCrypto.NONCE_LENGTH).also(random::nextBytes)
         val nonceReply = request(XiaomiMessages.Auth.nonceRequest(phoneNonce), "auth step 1")
         val watch = XiaomiMessages.Auth.parseWatchNonce(nonceReply)
@@ -268,12 +293,32 @@ class XiaomiDevice(
         val encryptedInfo = ch.encryptCcm(XiaomiMessages.Auth.deviceInfo(identity.apiLevel, identity.name, identity.region), 0)
         request(XiaomiMessages.Auth.step3(encryptedNonces, encryptedInfo), "auth step 3")
         // Gadgetbridge treats any (1,27) reply as success; the meaning of its status fields is unknown.
-        ch.enableEncryption()
+        ch.onAuthenticated()
         internal("Authenticated; session encrypted")
     }
 
+    /**
+     * Clear-text handshake (GB XiaomiAuthService.startClearTextHandshake, :99-111). GB sends the stored
+     * key string, or "0000000000" when none is stored (:315-324); WearBridge sends only a stored
+     * numeric id and never a default.
+     */
+    private suspend fun authenticatePlaintext(ch: XiaomiChannel, userId: ByteArray) {
+        if (!isValidUserId(userId)) fail(ConnectionError.AuthKeyMissing("The stored user ID must be 1 to $MAX_USER_ID_LENGTH digits"))
+        val reply = request(XiaomiMessages.Auth.userIdRequest(userId), "auth (user id)")
+        val status = XiaomiMessages.Auth.parseStatus(reply)
+        if (status != 1) fail(ConnectionError.AuthFailed("The watch refused the user ID (status ${status ?: "missing"})"))
+        ch.onAuthenticated()
+        internal("Authenticated; session in plaintext (clear-text handshake)")
+    }
+
     private suspend fun initialize() {
-        syncTimeInternal()
+        try {
+            syncTimeInternal()
+        } catch (e: DeviceException) {
+            // Only BLE has NACKs. GB ignores a NACK of the clock (no callback); so does the connection.
+            if (e.cause !is XiaomiNackException) throw e
+            internal("Watch rejected the clock update", error = true)
+        }
         runCatching { request(XiaomiMessages.System.request(XiaomiMessages.System.CMD_DEVICE_INFO), "device info") }
             .onFailure { internal("Device info not received: ${it.message}", error = true) }
         runCatching { request(XiaomiMessages.System.request(XiaomiMessages.System.CMD_BATTERY), "battery") }
@@ -539,6 +584,22 @@ class XiaomiDevice(
     companion object {
         /** Secret name under which the 16-byte auth key is stored. */
         const val AUTH_KEY_SECRET = "xiaomi_auth_key"
+
+        /**
+         * Secret name under which the numeric user id of a clear-text BLE watch is stored, as ASCII
+         * digits. GB calls it the auth key of "plaintext devices" (XiaomiCoordinator.java:73-74).
+         */
+        const val USER_ID_SECRET = "xiaomi_user_id"
+
+        /** WearBridge limit, not a protocol fact: GB accepts any digits-only string. */
+        const val MAX_USER_ID_LENGTH = 64
+
+        /** GB's `AUTH_KEY_PATTERN` `^[0-9]+$` (XiaomiCoordinator.java:74), plus a length limit. */
+        fun isValidUserId(ascii: ByteArray): Boolean =
+            ascii.size in 1..MAX_USER_ID_LENGTH && ascii.all { it in '0'.code.toByte()..'9'.code.toByte() }
+
+        /** BLE-only models use BLE; models Gadgetbridge drives over either transport stay on SPP. */
+        fun usesBle(model: DeviceModel): Boolean = Transport.BLE in model.transports && Transport.CLASSIC !in model.transports
 
         /**
          * WearBridge limit (not a protocol fact) on activity bytes queued while a sync runs: twice the

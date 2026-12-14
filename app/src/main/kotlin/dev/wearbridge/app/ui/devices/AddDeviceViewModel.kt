@@ -3,8 +3,12 @@ package dev.wearbridge.app.ui.devices
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.wearbridge.app.AppContainer
+import dev.wearbridge.app.devices.AuthKeySpec
 import dev.wearbridge.app.devices.AuthKeys
+import dev.wearbridge.app.devices.CredentialValue
 import dev.wearbridge.app.devices.DemoWatch
+import dev.wearbridge.app.devices.deleteCredentials
+import dev.wearbridge.app.devices.replaceCredentials
 import dev.wearbridge.core.bluetooth.ScanUnavailableException
 import dev.wearbridge.core.model.ConnectionError
 import dev.wearbridge.core.model.ConnectionState
@@ -13,8 +17,8 @@ import dev.wearbridge.core.model.DeviceFamily
 import dev.wearbridge.core.model.DeviceModel
 import dev.wearbridge.core.model.ScanCandidate
 import dev.wearbridge.core.model.SupportLevel
-import dev.wearbridge.core.model.Transport
 import dev.wearbridge.core.protocol.engine.OperationTimeoutException
+import dev.wearbridge.device.xiaomi.XiaomiDevice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,11 +54,12 @@ data class PairingUi(
     val keyError: String? = null,
     val error: ConnectionError? = null,
 ) {
-    val needsKey: Boolean get() = AuthKeys.specFor(model) != null && model.family != DeviceFamily.SIMULATED
+    val keySpec: AuthKeySpec? get() = AuthKeys.specFor(model)
+    val needsKey: Boolean get() = keySpec != null && model.family != DeviceFamily.SIMULATED
     val steps: List<PairStep>
         get() = buildList {
             if (needsKey) add(PairStep.KEY)
-            if (Transport.CLASSIC in model.transports && model.family != DeviceFamily.SIMULATED) add(PairStep.BONDING)
+            if (model.bondBeforeConnect && model.family != DeviceFamily.SIMULATED) add(PairStep.BONDING)
             add(PairStep.CONNECTING); add(PairStep.AUTHENTICATING); add(PairStep.INITIALIZING); add(PairStep.DONE)
         }
 }
@@ -132,15 +137,18 @@ class AddDeviceViewModel(private val c: AppContainer) : ViewModel() {
             try {
                 updatePairing { it.copy(running = true, error = null, keyError = null) }
                 AuthKeys.specFor(p.model)?.let { spec ->
-                    val key = if (isDemo) DemoWatch.AUTH_KEY.copyOf() else spec.parse(keyText)
-                    if (key == null) {
+                    val values = if (isDemo) {
+                        listOf(CredentialValue(XiaomiDevice.AUTH_KEY_SECRET, DemoWatch.AUTH_KEY.copyOf()))
+                    } else {
+                        spec.parse(keyText)
+                    }
+                    if (values == null) {
                         updatePairing { it.copy(running = false, keyError = "Enter ${spec.hint}.") }
                         return@launch
                     }
-                    c.secrets.put(address, spec.secretName, key)
-                    key.fill(0)
+                    c.secrets.replaceCredentials(address, spec, values)
                 }
-                if (!isDemo && Transport.CLASSIC in p.model.transports && !c.bonds.isBonded(address)) {
+                if (!isDemo && p.model.bondBeforeConnect && !c.bonds.isBonded(address)) {
                     updatePairing { it.copy(step = PairStep.BONDING) }
                     c.bonds.bond(address)
                 }
@@ -179,7 +187,7 @@ class AddDeviceViewModel(private val c: AppContainer) : ViewModel() {
      */
     private suspend fun discardKeyIfNew(address: String, model: DeviceModel) {
         if (c.deviceManager.devices.value.any { it.address.equals(address, ignoreCase = true) }) return
-        AuthKeys.specFor(model)?.let { runCatching { c.secrets.delete(address, it.secretName) } }
+        AuthKeys.specFor(model)?.let { runCatching { c.secrets.deleteCredentials(address, it) } }
     }
 
     private fun updatePairing(f: (PairingUi) -> PairingUi) {

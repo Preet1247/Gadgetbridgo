@@ -20,6 +20,7 @@ import dev.wearbridge.core.model.ProtocolEvent
 import dev.wearbridge.core.model.RealtimeHeartRateFeature
 import dev.wearbridge.core.model.SecretProvider
 import dev.wearbridge.core.model.Sensitivity
+import dev.wearbridge.core.model.SupportLevel
 import dev.wearbridge.core.model.WearNotification
 import dev.wearbridge.core.model.feature
 import dev.wearbridge.core.protocol.bytes.hexToBytes
@@ -259,7 +260,10 @@ class XiaomiEndToEndTest {
 
     @Test
     fun `detection only models refuse to connect and expose no features`() = runTest {
+        // No Xiaomi model is DETECTION_ONLY any more (the BLE-only ones became SIMULATOR_TESTED), so
+        // the gate is exercised on a copy downgraded to that level.
         val band8 = XiaomiModels.all.first { it.id == "xiaomi_smart_band_8" }
+            .copy(supportLevel = SupportLevel.DETECTION_ONLY, capabilities = emptySet())
         val deps = DriverDependencies(SimulatedLinkFactory(), { _, _ -> key }, { })
         val d = XiaomiDevice(address, band8, deps, { PhoneIdentity(35, "x", "EN") }, context = StandardTestDispatcher(testScheduler))
         val e = assertFailsWith<DeviceException> { d.connect() }

@@ -248,22 +248,26 @@ private fun PairingDialog(p: PairingUi, onPair: (String) -> Unit, onCancel: () -
                 if (p.model.supportLevel == SupportLevel.INFERRED || p.model.supportLevel == SupportLevel.SIMULATOR_TESTED) {
                     Text(p.model.supportLevel.explanation(), style = MaterialTheme.typography.bodySmall)
                 }
-                if (p.needsKey && !started) {
+                val spec = p.keySpec
+                if (p.needsKey && spec != null && !started) {
                     Text(
-                        "This wearable only talks to apps that know its authentication key. WearBridge cannot fetch the key " +
-                            "for you and never contacts any server. Enter the key of your own device.",
+                        "This wearable only talks to apps that know its ${spec.noun}. WearBridge cannot fetch it " +
+                            "for you and never contacts any server. Enter the ${spec.noun} of your own device.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
                         value = key,
                         onValueChange = { key = it.trim() },
-                        label = { Text("Authentication key") },
-                        placeholder = { Text("32 hex characters") },
+                        label = { Text(spec.label) },
+                        placeholder = { Text(spec.placeholder) },
                         singleLine = true,
                         isError = p.keyError != null,
                         supportingText = { Text(p.keyError ?: "Stored encrypted with the Android Keystore") },
                         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (spec.numeric) KeyboardType.NumberPassword else KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                        ),
                         trailingIcon = {
                             TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
                         },
@@ -313,7 +317,7 @@ private fun StepRow(step: PairStep, p: PairingUi) {
             else -> Icon(Icons.Outlined.RadioButtonUnchecked, contentDescription = null, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Text(step.label, style = MaterialTheme.typography.bodyMedium)
+        Text(if (step == PairStep.KEY) p.keySpec?.label ?: step.label else step.label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

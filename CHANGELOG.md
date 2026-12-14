@@ -6,6 +6,14 @@ Versions follow semantic versioning once the first release is tagged.
 ## [Unreleased] — 0.1.0 development
 
 ### Added
+- **Xiaomi over BLE (simulator-tested):** the 9 BLE-only Xiaomi models (Smart Band 8, 8 Active,
+  7 Pro, Redmi Smart Band 2 and Pro, Redmi Watch 2 and 2 Lite, Mi Watch Lite, Mi Watch Color Sport)
+  can be paired and used with the same features as the SPP models, through a new BLE transport
+  (`XiaomiBleChannel`) on all five Gadgetbridge UUID sets, including the clear-text user-ID
+  handshake. Tested against a new BLE simulator only (53 tests); not hardware-verified.
+- Pairing asks for the numeric user ID on clear-text Xiaomi BLE watches, and accepts either the
+  key or the user ID where Gadgetbridge does not say which set a model uses. The user ID is stored
+  in the Keystore-backed secret store like the key.
 - **Research:** Gadgetbridge 0.83.0 architecture map, device matrix, permission and security
   audit, Xiaomi protocol notes, Amazfit/Huawei/Garmin protocol notes (`docs/research/`).
 - **Zepp OS protocol core (`device/zeppos`, no driver yet):** the Huami 2021 chunked transport
@@ -56,6 +64,9 @@ Versions follow semantic versioning once the first release is tagged.
   device compatibility, testing report, known limitations, release guide.
 
 ### Changed
+- Xiaomi BLE watches are bonded with Android before the first connection, as Gadgetbridge does.
+  Whether a model is bonded is now a model property (`bondBeforeConnect`, ADR-014) instead of
+  "Classic only".
 - Accessibility: every setting with a switch is one row that toggles as a whole, and screen
   readers announce its label with the state (they read an unnamed "switch" before). Alarm buttons
   name their alarm, and the alarm editor's day chips are read as full day names instead of
@@ -99,6 +110,11 @@ Versions follow semantic versioning once the first release is tagged.
   miss the first frames (L15); a late GATT callback could complete the next operation (L16);
   Keystore key creation was not synchronised (L17).
 - See SECURITY_AUDIT.md §5 for the full list and commits.
+- Documentation corrections checked against the Gadgetbridge source: GB only considers the
+  characteristics of the five Xiaomi services; UUID set 4 has its own base; GB never sends the
+  BLE chunks the watch asks for again; the BLE counter restarts at 1 after authentication; Zepp OS
+  encryption per service comes only from the services list (the constructor default is ignored).
+  Recorded in REVERSE_ENGINEERING_REPORT §5 #14–18.
 
 ### Security
 - The "Replace authentication key" field hides the key and uses a password keyboard (L1).

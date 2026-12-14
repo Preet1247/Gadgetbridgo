@@ -23,6 +23,9 @@ enum class Transport {
  * @param namePattern regex matched against the advertised Bluetooth name during discovery.
  * @param transports transports this model can use; the first is preferred.
  * @param requiresAuthKey whether the model needs a per-device secret supplied by the user.
+ * @param bondBeforeConnect whether pairing creates an Android (OS-level) bond before the first
+ *   connection. Defaults to true for Bluetooth Classic, which needs one for RFCOMM; BLE models set it
+ *   when the reference implementation bonds them (Gadgetbridge `getBondingStyle`).
  */
 data class DeviceModel(
     val id: String,
@@ -34,6 +37,7 @@ data class DeviceModel(
     val supportLevel: SupportLevel,
     val capabilities: Set<Capability>,
     val notes: String = "",
+    val bondBeforeConnect: Boolean = Transport.CLASSIC in transports,
 ) {
     init {
         require(transports.isNotEmpty()) { "A model needs at least one transport" }

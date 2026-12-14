@@ -56,6 +56,18 @@ object XiaomiMessages {
                 string(5, region)
             }
 
+        /**
+         * Clear-text handshake used on the unencrypted BLE UUID sets: (1,5) with `auth.userId(7)`
+         * (GB XiaomiAuthService.java:99-111). The id is passed as ASCII digits; a protobuf string is
+         * length-delimited like bytes, so no String copy of the credential is made.
+         */
+        fun userIdRequest(userIdAscii: ByteArray) = XiaomiCommand.of(CommandType.AUTH, CMD_SEND_USERID, XiaomiCommand.AUTH) {
+            bytes(USER_ID, userIdAscii)
+        }
+
+        /** `auth.status(8)` of a (1,5) reply; GB treats 1 as success (XiaomiAuthService.java:148-151). */
+        fun parseStatus(cmd: XiaomiCommand): Int? = cmd.section(XiaomiCommand.AUTH)?.int(STATUS)
+
         data class WatchNonce(val nonce: ByteArray, val hmac: ByteArray)
 
         fun parseWatchNonce(cmd: XiaomiCommand): WatchNonce? {

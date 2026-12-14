@@ -25,9 +25,9 @@ the user. A level is never raised without evidence.
 | `SupportLevel` | Meaning (from the code's KDoc) | Models today |
 |---|---|---|
 | `HARDWARE_VERIFIED` | Verified on physical hardware, with documented firmware and Android versions. Requires a row in section 6. | **none** |
-| `SIMULATOR_TESTED` | Implemented from source-level protocol analysis and tested only against the simulator. | 12 Xiaomi models using Bluetooth Classic (SPP) |
+| `SIMULATOR_TESTED` | Implemented from source-level protocol analysis and tested only against the simulator. | 21 Xiaomi models: 12 over Bluetooth Classic (SPP), 9 over BLE (since 2026-12-14) |
 | `INFERRED` | Not in the reference source. Discovery name and protocol are *inferred* from sibling models. Connecting is allowed as an explicit experiment; nothing is claimed to work. | Xiaomi Smart Band 10, 11, 11 Pro |
-| `DETECTION_ONLY` | Detected and listed, but no working protocol driver yet. | 9 Xiaomi BLE-only models |
+| `DETECTION_ONLY` | Detected and listed, but no working protocol driver yet. | 21 Zepp OS models (recognised, cannot pair). *Until 2026-12-14 also the 9 Xiaomi BLE-only models (superseded).* |
 | `SIMULATED` | Simulated device, for demos and tests. Never talks to real hardware. | WearBridge Demo Watch |
 
 ## 2. Legend
@@ -70,15 +70,15 @@ the user. A level is never raised without evidence.
 | Redmi Watch 3 | yes, `RedmiWatch3Coordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
 | Xiaomi Watch S1 Active | yes, `XiaomiWatchS1ActiveCoordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | —³ | ✅ | ❌ |
 | Xiaomi Watch S1 | yes, `XiaomiWatchS1Coordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | —³ | ✅ | ❌ |
-| Xiaomi Smart Band 8 Active | yes, `MiBand8ActiveCoordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Xiaomi Smart Band 8 | yes, `MiBand8Coordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Xiaomi Smart Band 7 Pro | yes, `MiBand7ProCoordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Redmi Smart Band 2 | yes, `RedmiSmartBand2Coordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Redmi Smart Band Pro | yes, `RedmiSmartBandProCoordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | —⁵ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Redmi Watch 2 Lite | yes, `RedmiWatch2LiteCoordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Redmi Watch 2 | yes, `RedmiWatch2Coordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Mi Watch Lite | yes, `MiWatchLiteCoordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | —⁶ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Mi Watch Color Sport | yes, `MiWatchColorSportCoordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Xiaomi Smart Band 8 Active | yes, `MiBand8ActiveCoordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Xiaomi Smart Band 8 | yes, `MiBand8Coordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Xiaomi Smart Band 7 Pro | yes, `MiBand7ProCoordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Smart Band 2 | yes, `RedmiSmartBand2Coordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Smart Band Pro | yes, `RedmiSmartBandProCoordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | —⁵ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Watch 2 Lite | yes, `RedmiWatch2LiteCoordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Watch 2 | yes, `RedmiWatch2Coordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Mi Watch Lite | yes, `MiWatchLiteCoordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | —⁶ | —⁶ | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Mi Watch Color Sport | yes, `MiWatchColorSportCoordinator` | BLE → BLE⁸ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
 
 All Xiaomi coordinators are in `devices/xiaomi/<model>/` and extend `XiaomiCoordinator`. They need
 a user-supplied pairing key (`BONDING_STYLE_REQUIRE_KEY`, `XiaomiCoordinator.java:234`).
@@ -99,8 +99,12 @@ a user-supplied pairing key (`BONDING_STYLE_REQUIRE_KEY`, `XiaomiCoordinator.jav
    SPP for every feature is UNKNOWN.
 5. GB sets `supportsAlarms() = false` for the Redmi Smart Band Pro: "Crashes when requesting
    alarms". GB also disables CCM tag checking for it (`checkDecryptionMac() = false`, issue 3766).
-   WearBridge has that model in `skipMacCheck`, ready for a future BLE driver.
-6. GB sets `supportsRealtimeData() = false` for the Mi Watch Lite.
+   WearBridge has that model in `skipMacCheck`, which the BLE driver uses: CCM tags from this band
+   are not verified (test `invalid ccm tags are accepted only for the model gadgetbridge exempts`).
+   *Superseded wording (kept for history): "ready for a future BLE driver".*
+6. GB sets `supportsRealtimeData() = false` for the Mi Watch Lite. Realtime stats carry both heart
+   rate and the running step total, so WearBridge withholds both live capabilities; per-minute
+   steps and heart rate still arrive with the activity sync (footnote 7).
 7. **Sleep and Activity** (simulator-tested, 2026-12-14): a manual "Sync activity" fetches the
    watch's activity files over SPP v1 and v2 (subtypes 8/1, 8/2, 8/3, 8/5 and the activity
    channel; [BLUETOOTH_PROTOCOLS.md A8.4a](BLUETOOTH_PROTOCOLS.md)). Imported: daily details
@@ -109,7 +113,15 @@ a user-supplied pairing key (`BONDING_STYLE_REQUIRE_KEY`, `XiaomiCoordinator.jav
    and GPS; those files are acknowledged as GB does, so the watch may delete them
    (KNOWN_LIMITATIONS F1). No automatic or periodic sync (ADR-009). Tests:
    `XiaomiActivitySyncTest`, `ActivityParsersTest`, `ActivityFileTransferTest`,
-   `XiaomiActivityFileIdTest`; app `DeviceManagerTest` (stored before acknowledged).
+   `XiaomiActivityFileIdTest`; app `DeviceManagerTest` (stored before acknowledged). Over BLE the
+   same files arrive on the activity-data characteristic (`XiaomiBleEndToEndTest`).
+8. **BLE models** (simulator-tested, 2026-12-14): driven by `XiaomiBleChannel` with the same
+   command layer as SPP, on all five Gadgetbridge UUID sets (`XiaomiBleEndToEndTest`,
+   `XiaomiBleTransportTest`, `XiaomiBleRobustnessTest`). Credential: the 32-hex key on UUID set 1
+   (FE95, encrypted), the numeric user ID on sets 2–5 (clear text); models for which Gadgetbridge
+   names no set accept either (`XiaomiModels.credentialFor`). Pairing creates an OS bond first, as
+   Gadgetbridge does. Not hardware-verified. The cells were ❌ (`DETECTION_ONLY`, transport "BLE →
+   none") until 2026-12-14; history kept here.
 
 **Sleep and Activity** were ❌ for every model until 2026-12-14 (history kept here: the cells
 changed only once the code existed and had simulator tests). They are now ✅ *simulator-tested* for
@@ -136,7 +148,8 @@ feature:
 | Find device / find phone | `features reach the watch…` / `watch initiated events…` (start, then phone-found) | v1 / v2 |
 | Link loss, reconnect | `dropped link after ready…`; app `DeviceManagerTest` backoff tests | v2 |
 | Discovery | `discovery matches gadgetbridge name patterns` (Band 9, 9 Pro, 10, Redmi Watch 3 Active, Watch S3 eSIM; rejects lower-case hex) | – |
-| Detection only | `detection only models refuse to connect and expose no features` (Band 8) | – |
+| Detection only | `detection only models refuse to connect and expose no features` (a Band 8 entry downgraded to `DETECTION_ONLY`, since no Xiaomi model is detection-only any more); Zepp OS `ZeppOsModelsTest` and app `DeviceManagerTest` (recognised-only models are refused) | – |
+| BLE transport (9 BLE-only models) | `XiaomiBleEndToEndTest` (all five UUID sets, encrypted and clear-text handshakes, features, activity sync, link loss), `XiaomiBleTransportTest` (chunking, acks, NACKs, resend, MTU restart, timeouts), `XiaomiBleRobustnessTest` (malformed packets), `ble/XiaomiBlePacketTest`, `ble/XiaomiBleUuidsTest` | BLE |
 
 ### 3.2 Other families (not implemented)
 

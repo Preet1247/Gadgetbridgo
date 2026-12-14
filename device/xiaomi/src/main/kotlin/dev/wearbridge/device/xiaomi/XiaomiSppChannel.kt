@@ -37,12 +37,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
-/** Decoded inbound traffic. */
-sealed interface XiaomiInbound {
-    class Command(val command: XiaomiCommand) : XiaomiInbound
-    class Activity(val bytes: ByteArray) : XiaomiInbound
-}
-
 /**
  * Xiaomi framing over Bluetooth Classic RFCOMM (SPP), versions 1 and 2.
  *
@@ -61,12 +55,15 @@ class XiaomiSppChannel(
     private val verifyMac: Boolean = true,
     private val versionTimeoutMs: Long = 5_000,
     private val sessionTimeoutMs: Long = 5_000,
-) {
+) : XiaomiChannel {
     private val _inbound = MutableSharedFlow<XiaomiInbound>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.SUSPEND)
-    val inbound: SharedFlow<XiaomiInbound> = _inbound
+    override val inbound: SharedFlow<XiaomiInbound> = _inbound
 
     /** State of the underlying RFCOMM link, used by the device to detect a dropped connection. */
-    val linkState: StateFlow<LinkState> get() = link.state
+    override val linkState: StateFlow<LinkState> get() = link.state
+
+    /** SPP always uses the encrypted handshake (GB XiaomiSppSupport.java:291-293). */
+    override val authMode: XiaomiAuthMode get() = XiaomiAuthMode.ENCRYPTED
 
     /** Negotiated SPP protocol version (1 or 2); valid after [open]. */
     var version: Int = 1
@@ -92,7 +89,7 @@ class XiaomiSppChannel(
     private var v1EncryptionCounter = 0
     private var v2Sequence = 0
 
-    suspend fun open() {
+    override suspend fun open() {
         link.connect(BluetoothUuids.SPP)
         reader = scope.launch(start = CoroutineStart.UNDISPATCHED) { readLoop() }
 
@@ -117,7 +114,7 @@ class XiaomiSppChannel(
     }
 
     /** Installs keys derived during the handshake (used for the auth step-3 payload and beyond). */
-    fun setSessionKeys(sessionKeys: XiaomiSessionKeys) {
+    override fun setSessionKeys(sessionKeys: XiaomiSessionKeys) {
         keys = sessionKeys
         encryptCcm = AesCcm(sessionKeys.encryptionKey, XiaomiCrypto.CCM_TAG_LENGTH)
         decryptCcm = AesCcm(sessionKeys.decryptionKey, XiaomiCrypto.CCM_TAG_LENGTH)
@@ -129,11 +126,13 @@ class XiaomiSppChannel(
         encryptionActive = true
     }
 
+    override suspend fun onAuthenticated() = enableEncryption()
+
     /** CCM-encrypts with the phone's encryption key, as used for the AuthDeviceInfo in step 3. */
-    fun encryptCcm(plaintext: ByteArray, counter: Int): ByteArray =
+    override fun encryptCcm(plaintext: ByteArray, counter: Int): ByteArray =
         requireNotNull(encryptCcm) { "Session keys not set" }.encrypt(XiaomiCrypto.ccmNonce(keys!!.encryptionNonce, counter), plaintext)
 
-    suspend fun send(command: XiaomiCommand, description: String) {
+    override suspend fun send(command: XiaomiCommand, description: String) {
         val isAuth = command.type == CommandType.AUTH
         val plain = command.encode()
         val sensitivity = if (isAuth) Sensitivity.SECRET else Sensitivity.PERSONAL
@@ -175,7 +174,7 @@ class XiaomiSppChannel(
     }
 
     /** Safe to call from a cancelled coroutine: the cleanup itself is not cancellable. */
-    suspend fun close() = withContext(NonCancellable) {
+    override suspend fun close(): Unit = withContext(NonCancellable) {
         closed = true
         reader?.cancel()
         // Closing the link first unblocks a write in progress, which releases [writeMutex].

@@ -67,6 +67,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.wearbridge.app.devices.ActivitySyncStatus
+import dev.wearbridge.app.devices.AuthKeySpec
 import dev.wearbridge.app.devices.AuthKeys
 import dev.wearbridge.app.devices.DeviceSnapshot
 import dev.wearbridge.app.ui.Format
@@ -219,10 +220,11 @@ fun DeviceDetailScreen(padding: PaddingValues, address: String, onForgotten: () 
                     supportingContent = { Text(d.alias) },
                     trailingContent = { TextButton(onClick = { renaming = true }) { Text("Rename") } },
                 )
-                if (d.model != null && AuthKeys.specFor(d.model) != null && !d.isSimulated) {
+                val keySpec = d.model?.let(AuthKeys::specFor)
+                if (keySpec != null && !d.isSimulated) {
                     ListItem(
                         leadingContent = { Icon(Icons.Outlined.Key, contentDescription = null) },
-                        headlineContent = { Text("Authentication key") },
+                        headlineContent = { Text(keySpec.label) },
                         supportingContent = { Text("Stored encrypted. Never shown, exported or logged.") },
                         trailingContent = { TextButton(onClick = { editKey = true }) { Text("Replace") } },
                     )
@@ -278,8 +280,9 @@ fun DeviceDetailScreen(padding: PaddingValues, address: String, onForgotten: () 
             dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
         )
     }
-    if (editKey) {
-        KeyDialog(onDismiss = { editKey = false }, onSave = { text -> vm.updateAuthKey(text).also { if (it == null) editKey = false } })
+    val editSpec = d.model?.let(AuthKeys::specFor)
+    if (editKey && editSpec != null) {
+        KeyDialog(editSpec, onDismiss = { editKey = false }, onSave = { text -> vm.updateAuthKey(text).also { if (it == null) editKey = false } })
     }
     if (renaming) {
         RenameDialog(current = d.alias, onDismiss = { renaming = false }, onSave = { vm.rename(it); renaming = false })
@@ -457,25 +460,29 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
 }
 
 @Composable
-private fun KeyDialog(onDismiss: () -> Unit, onSave: (String) -> String?) {
+private fun KeyDialog(spec: AuthKeySpec, onDismiss: () -> Unit, onSave: (String) -> String?) {
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var showKey by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Replace authentication key") },
+        title = { Text("Replace ${spec.noun}") },
         text = {
             // Same protection as the pairing dialog: hidden by default, and a password keyboard so
             // the IME neither learns nor suggests the key (audit L1).
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it.trim(); error = null },
-                label = { Text("New key") },
+                label = { Text("New ${spec.noun}") },
+                placeholder = { Text(spec.placeholder) },
                 singleLine = true,
                 isError = error != null,
                 supportingText = { Text(error ?: "Stored encrypted with the Android Keystore") },
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (spec.numeric) KeyboardType.NumberPassword else KeyboardType.Password,
+                    autoCorrectEnabled = false,
+                ),
                 trailingIcon = {
                     TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
                 },

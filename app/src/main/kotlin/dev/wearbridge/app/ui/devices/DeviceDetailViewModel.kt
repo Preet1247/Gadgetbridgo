@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.wearbridge.app.AppContainer
 import dev.wearbridge.app.devices.ActivitySyncStatus
 import dev.wearbridge.app.devices.AuthKeys
+import dev.wearbridge.app.devices.replaceCredentials
 import dev.wearbridge.app.devices.DeviceSnapshot
 import dev.wearbridge.core.model.Alarm
 import dev.wearbridge.core.model.AlarmFeature
@@ -126,13 +127,12 @@ class DeviceDetailViewModel(private val c: AppContainer, val address: String) : 
     fun updateAuthKey(text: String): String? {
         val model = device.value?.model ?: return "Unknown model"
         val spec = AuthKeys.specFor(model) ?: return "This device does not use a key"
-        val key = spec.parse(text) ?: return "Enter ${spec.hint}."
+        val values = spec.parse(text) ?: return "Enter ${spec.hint}."
         viewModelScope.launch {
-            c.secrets.put(address, spec.secretName, key)
-            key.fill(0)
+            c.secrets.replaceCredentials(address, spec, values)
             c.deviceManager.disconnect(address)
             c.deviceManager.connect(address)
-            _messages.tryEmit("Key saved, reconnecting")
+            _messages.tryEmit("${spec.label} saved, reconnecting")
         }
         return null
     }

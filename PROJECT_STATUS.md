@@ -5,9 +5,9 @@ _Last updated: 2026-12-14 (parser fuzz tests; BLE transport in progress)_
 ## Summary
 
 WearBridge has a complete source-level reverse-engineering record of Gadgetbridge. It has a
-tested pure-Kotlin protocol core with a Xiaomi SPP driver: authentication, notifications, calls,
-alarms, music, find device and phone, realtime heart rate, and now activity and sleep history
-sync. All of it is verified against a simulator and independent crypto vectors, not hardware.
+tested pure-Kotlin protocol core with a Xiaomi driver over SPP and, since 2026-12-14, BLE (21
+Xiaomi models): authentication, notifications, calls, alarms, music, find device and phone,
+realtime heart rate, and activity and sleep history sync. All of it is verified against a simulator and independent crypto vectors, not hardware.
 The Android app (Compose UI, Bluetooth links, storage, services) is written and type-checked.
 Every high and medium audit finding is fixed. **Two blockers** prevent going further: GitHub push
 access, which CI needs to build the APK, and **physical hardware**, which any support claim
@@ -38,6 +38,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Architecture and ADRs | ARCHITECTURE.md |
 | JVM core: model, transports, operation queue, correlation, backoff, protobuf, CRC, redacting log | 17 protocol tests + 3 model tests |
 | Xiaomi SPP v1/v2 driver: auth, encryption, info, battery, time, notifications, calls, alarms, HR, steps, music, find device/phone, link loss | Known-answer crypto vectors, 7 framing tests, 12 end-to-end simulator tests |
+| Xiaomi BLE transport for the 9 BLE-only models (worker W2, reviewed by the lead: GB citations and UUIDs re-checked, code read in full); app credential entry for the user ID and bonding of BLE models | 53 driver tests against a new BLE simulator, 5 new app tests |
 | Xiaomi activity and sleep history sync (daily details v1–4, sleep stages v2) | 30 driver tests (sync, transfer, parsers, file ids) + 5 DeviceManager tests |
 | Robustness against malformed watch input (audit H1, M4) | 5 tests, including 800 random commands over SPP v1 and v2 |
 | Zepp OS protocol core (`device/zeppos`): chunked transport and encryption, B-163 key exchange, auth messages; codecs for services list, connection, battery, time, find device, notifications, calls, alarms, live heart rate, steps and music; model table | 45 tests against OpenSSL and Python vectors and hand-assembled bytes; no driver, no device |
@@ -58,14 +59,14 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Task | Worker | Notes |
 |---|---|---|
-| Xiaomi BLE transport (unlocks the `DETECTION_ONLY` models), simulator and tests | W2 (worker agent) | Running. The lead reviews the GB citations, re-runs every suite and does the app integration before anything is committed. |
+| Zepp OS driver over `GattLink` (GATT setup, auth, first services) with a GATT fake in its tests | Lead | Codecs done; models stay `DETECTION_ONLY` until the driver is tested. |
 
 ## Pending
 
 1. First AGP build in CI: fix Room/KSP, resource and lint issues it finds; commit the Room schema (L20).
 2. Hardware tests (TESTING_REPORT §5, now including activity sync and the volume key), starting with an SPP Xiaomi model.
 3. Smart Band 10/11/11 Pro confirmation with a real device.
-4. App integration of the Xiaomi BLE transport (scanner matching, bonding, link factory) once the worker's driver side is reviewed.
+4. Hardware check of the Xiaomi BLE path: MTU, bonding (BLE-6), the encrypted-set handshake at low MTU (BLE-2), `AndroidGattLink` with `autoConnect = false`.
 5. More activity file types (daily summary, sleep details, manual samples, workouts) and a "keep unparsed files on the watch" setting.
 6. Compose UI tests; battery and performance measurement.
 7. Zepp OS driver on top of the new protocol core: GATT setup, services (notifications, alarms, battery, time), simulator, end-to-end tests. Starts after the Xiaomi BLE transport, so both use the same simulated GATT link.
@@ -75,8 +76,8 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 135 / 135 passed |
-| App unit tests (JVM harness) | 37 / 37 passed |
+| JVM (`jvmTests`) | 188 / 188 passed |
+| App unit tests (JVM harness) | 42 / 42 passed |
 | Android type-check | 0 errors |
 | Robolectric storage | not run (needs AGP) |
 | Hardware | none |
@@ -110,3 +111,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Zepp OS connection sequence and first services (battery, time, find device, notifications, calls, alarms) read from GB and specified in BLUETOOTH_PROTOCOLS B1.2, ready for the driver. |
 | 2026-12-14 | Codecs for those Zepp OS services (`device/zeppos/services`), 12 tests; Zepp OS module now 32 tests. |
 | 2026-12-14 | Zepp OS watches (21 models from GB) are recognised in the scanner and shown as "Detected only"; pairing them is refused. |
+| 2026-12-14 | Xiaomi BLE transport reviewed and integrated: the 9 BLE-only Xiaomi models are `SIMULATOR_TESTED`. Pairing asks for the user ID on clear-text watches and bonds BLE models first (ADR-014). Doc corrections from the worker's review, checked against GB. |

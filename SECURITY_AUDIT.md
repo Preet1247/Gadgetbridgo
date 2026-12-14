@@ -9,6 +9,7 @@ and their resolution. Gadgetbridge's own security analysis, used as input, is in
 | Asset | Where | Sensitivity |
 |---|---|---|
 | Device pairing keys (Xiaomi 16-byte auth key) | `KeystoreSecretStore` | **Secret**: anyone holding the key can impersonate the phone to the wearable |
+| Xiaomi user ID for clear-text BLE watches (ASCII digits, since 2026-12-14) | `KeystoreSecretStore` (`xiaomi_user_id`) | **Secret**: it authenticates the phone to those watches (X7). Never logged (the handshake is logged as `SECRET`), exported or shown after entry; `CredentialValue.toString()` is redacted |
 | Session keys, nonces | Memory only, inside `XiaomiSppChannel` | Secret, short-lived |
 | Health data (heart rate, steps, sleep) | Room database | Personal / special category |
 | Notification content | Transient, in memory while forwarding | Personal |
@@ -58,6 +59,7 @@ reviewers understand the residual risk.
 | X4 | SPP v1 messages from the watch are decrypted with AES-CCM nonce counter 0 every time, so the watch reuses its (key, nonce) pair. | GB `XiaomiSppSupport` (v1 receive path) | Same class of weakness as X1. WearBridge matches GB because the watch dictates it. |
 | X5 | Zepp OS encrypts each message with AES-128-ECB under the session key XOR the message handle. Equal 16-byte blocks within a message give equal ciphertext, and the trailing CRC-32 is not a MAC, so tampering is not detected by the protocol. | GB `Huami2021ChunkedEncoder.java:82-111`; BLUETOOTH_PROTOCOLS B1.1 | Not used by any WearBridge feature yet (protocol core only). Confidentiality and integrity over the air rely mainly on BLE link encryption once the watch is bonded. |
 | X6 | In the Zepp OS key exchange, the session key is 13 bytes of the ECDH result XOR the auth key, plus 3 bytes equal to the auth key's last 3 bytes (the x coordinate has only 21 significant bytes). The exchange is authenticated only by the auth-key proof. | GB `InitOperation2021.java:154-160`; vectors in `docs/research/vectors/zeppos_gen.py` | As with X3, the auth key is the root of trust. WearBridge generates its ECDH key with `SecureRandom`; GB uses `java.util.Random` (REVERSE_ENGINEERING_REPORT §5 #12). |
+| X7 | Xiaomi BLE UUID sets 2–5 use no encryption at the protocol layer: the phone proves itself with the user ID in clear text (command 1,5) and all later traffic is plaintext. | GB `XiaomiAuthService.java:99-111, 146-158`; `XiaomiBleSupport.java:162-178` | Anyone who can read the BLE traffic learns the user ID and the data. Protection relies on BLE link encryption once bonded (WearBridge bonds these models before connecting, as GB does). WearBridge never sends GB's default ID `0000000000`. |
 
 ## 5. Independent audit (Worker 7), 2026-12-14
 

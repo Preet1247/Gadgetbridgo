@@ -96,23 +96,28 @@ be supported later.
 | Timeout | The session config advertises `SEND_TIMEOUT` 10000 ms, but GB does not enforce it. GB has no session-reply timeout; WearBridge waits `sessionTimeoutMs = 5_000` (WearBridge choice). Command replies: GB none, WearBridge 10000 ms. CONFIRMED-SOURCE + CONFIRMED-TEST (`unresponsive device times out`). |
 | Reliability | Framing CONFIRMED-SOURCE + CONFIRMED-TEST. Window and retransmission semantics UNKNOWN (GB has "TODO NACK" and does not implement them). |
 
-## A4. Transport: BLE GATT (documented in GB; not implemented in WearBridge)
+## A4. Transport: BLE GATT (implemented: `XiaomiBleChannel`; simulator-tested only)
+
+*Superseded heading (kept for history): "documented in GB; not implemented in WearBridge".*
 
 | Field | Description |
 |---|---|
-| Device | Models whose coordinator is `BLE` (Band 7 Pro, Band 8, Band 8 Active, Redmi Smart Band 2, Redmi Smart Band Pro, Redmi Watch 2, Redmi Watch 2 Lite, Mi Watch Lite, Mi Watch Color Sport), and `BOTH` models by default. CONFIRMED-SOURCE (coordinators under `D/`). WearBridge lists these models as `DETECTION_ONLY`. |
+| Device | Models whose coordinator is `BLE` (Band 7 Pro, Band 8, Band 8 Active, Redmi Smart Band 2, Redmi Smart Band Pro, Redmi Watch 2, Redmi Watch 2 Lite, Mi Watch Lite, Mi Watch Color Sport), and `BOTH` models by default. CONFIRMED-SOURCE (coordinators under `D/`). WearBridge drives the BLE-only models over BLE (`SIMULATOR_TESTED` since 2026-12-14; until then `DETECTION_ONLY`); `BOTH` models stay on SPP. |
 | Protocol | Xiaomi protobuf commands in the `XiaomiCharacteristic` chunk format (A5.3). CONFIRMED-SOURCE (`S/XiaomiCharacteristic.java`). |
-| Service UUID | GB tries five service sets in order and uses the first one found (`S/XiaomiUuids.java:26-78`); see the table below. If none is found, GB shows "Failed to find known Xiaomi service" (`S/XiaomiBleSupport.java:111`). CONFIRMED-SOURCE. |
+| Service UUID | GB tries five service sets in order and uses the first one found (`S/XiaomiUuids.java:27-79`); see the table below. Only characteristics of the five listed services are considered (`AbstractBTLEDeviceSupport.java:292-334` keeps only services in `getSupportedServices()`, which is the map's keys, `S/XiaomiBleSupport.java:60-63`); within them the lookup is by characteristic UUID, and a set needs read, write and activity, upload is optional (`S/XiaomiBleSupport.java:78-115`). If none is found, GB shows "Failed to find known Xiaomi service" (`S/XiaomiBleSupport.java:111`). CONFIRMED-SOURCE + CONFIRMED-TEST (simulator, including a decoy service). |
 | Characteristic UUID | Each set has command-read, command-write, activity-data and data-upload characteristics; see the table below. Notifications are enabled on all four (`S/XiaomiBleSupport.java:156-159`). CONFIRMED-SOURCE. |
 | Direction | Commands go P→W on command-write and W→P on command-read. Activity files are W→P on activity-data. Watchfaces, icons and firmware are P→W on data-upload. CONFIRMED-SOURCE. |
 | Command | Same protobuf `Command` as SPP. CONFIRMED-SOURCE. |
 | Payload | Single packet `00 00 02 <1 enc / 2 plain> [index u16 if encrypted] payload`. Chunked: start packet `00 00 00 <enc> <numChunks u16>`, then chunks `<index u16, from 1> <bytes>`. CONFIRMED-SOURCE (`S/XiaomiCharacteristic.java:423-509`). |
-| Authentication | Set 1 (`fe95`) is encrypted and uses the handshake in A6 with AES-CCM. Sets 2–5 are unencrypted (two are marked "FIXME check") and use the cleartext user-id handshake (A6.5). CONFIRMED-SOURCE. |
+| Authentication | Set 1 (`fe95`) is encrypted and uses the handshake in A6 with AES-CCM. Sets 2–5 are unencrypted (two are marked "FIXME check") and use the cleartext user-id handshake (A6.5). CONFIRMED-SOURCE. WearBridge stores the key under `xiaomi_auth_key` and the user ID as ASCII digits under `xiaomi_user_id`, and never sends GB's default `0000000000` (`S/XiaomiAuthService.java:315-324`). |
 | Response | Single command → `PAYLOAD_ACK` `{0, 0, 3, 0}`. Chunk start → `00 00 01 01`; all chunks received → `00 00 01 00`; missing chunks → `00 00 01 05 <missing indexes u16…>`. CONFIRMED-SOURCE (`S/XiaomiCharacteristic.java:51, 172-205, 511-527`). |
 | Timeout | `TIMEOUT_TASK_DELAY = 5000L`: if chunks stop arriving, GB requests the missing ones. There is also a "TODO timeouts" for sending. CONFIRMED-SOURCE (`S/XiaomiCharacteristic.java:49, 74`). |
-| Reliability | CONFIRMED-SOURCE only. Nothing tested in WearBridge. |
+| MTU | GB presets 247 and requests 512 (`S/XiaomiBleSupport.java:130-154`); writes carry at most MTU − 3 bytes (`S/XiaomiCharacteristic.java:529-532`). WearBridge requests 512 and sizes writes from the negotiated MTU, falling back to 23 if the exchange fails. CONFIRMED-SOURCE. |
+| Reliability | Per-characteristic stop-and-wait with a 5 s ack timeout (WearBridge choice; GB has "TODO timeouts"). A NACK is reported as an error. Missing-chunk request after 5 s (GB). Chunks the watch asks for again are sent (GB builds that transaction but never queues it, `S/XiaomiCharacteristic.java:342-356`). A message restarted after an MTU change is re-encrypted from the plaintext with a fresh counter (GB re-encrypts the ciphertext, `:362` then `:437-441`). CONFIRMED-TEST against `SimulatedXiaomiBleWatch` only (`XiaomiBleEndToEndTest`, `XiaomiBleTransportTest`, `XiaomiBleRobustnessTest`). *Superseded (kept for history): "CONFIRMED-SOURCE only. Nothing tested in WearBridge."* |
+| Known limitation | On set 1, if the MTU stays below about 90, a chunked handshake reply carries encrypted flag 0 and is dropped (GB and WearBridge alike, `S/XiaomiCharacteristic.java:283-296`), so the connection ends with `Timeout`. Real firmware behaviour is UNKNOWN (KNOWN_LIMITATIONS BLE-2). |
+| Bonding | `XiaomiCoordinator.getBondingStyle()` is `REQUIRE_KEY` (`D/XiaomiCoordinator.java:232-235`); GB's pairing then creates an OS bond (or a CompanionDeviceManager association) and a failed bond fails pairing (`util/BondingUtil.java:98-122, 181-207`). WearBridge bonds BLE Xiaomi models before the first connection too (`DeviceModel.bondBeforeConnect`). Whether the watches need the bond is UNKNOWN (KNOWN_LIMITATIONS BLE-6). CONFIRMED-SOURCE. |
 
-**BLE UUID sets** (`S/XiaomiUuids.java:26-78`, constructor order: encrypted, command read,
+**BLE UUID sets** (`S/XiaomiUuids.java:27-79`, constructor order: encrypted, command read,
 command write, activity data, data upload). All CONFIRMED-SOURCE.
 
 | Set | Service | Encrypted | Command read | Command write | Activity data | Data upload | GB comment (models) |
@@ -240,7 +245,7 @@ CONFIRMED-TEST (`CryptoKnownAnswerTest`, vectors generated independently by
 |---|---|---|---|---|
 | SPP v1, BLE | AES-CCM, AES-128 | 12 bytes. P→W: `encNonce(4) ‖ 0 (u32) ‖ counter (u32 LE)`. W→P: `decNonce(4) ‖ 0 ‖ 0`, so GB always decrypts with counter 0. | 4 bytes (`createBlockCipher(…, 32, …)`, 32-bit MAC) | CONFIRMED-SOURCE (`S/XiaomiAuthService.java:175-199, 338`) + CONFIRMED-TEST (matches `cryptography` AESCCM for empty, short and 100-byte inputs; tampering rejected) |
 | SPP v1 counter | P→W protobuf: `encryptionCounter.incrementAndGet()`, so the first value is 1; the counter is also written as a u16 prefix before the ciphertext. Other encrypted channels use counter 0. | – | – | CONFIRMED-SOURCE (`S/XiaomiSppPacketV1.java:306-313`) |
-| BLE counter | `encryptedIndex` starts at 0 and is written as u16 before the ciphertext; data upload always uses 0. | – | – | CONFIRMED-SOURCE (`S/XiaomiCharacteristic.java:440-490`) |
+| BLE counter | `encryptedIndex` is 0 at construction and set to **1** by `reset()` on authentication success ("0 is used by auth service"), so the first counter on the wire is 1. It is written as u16 LE before the ciphertext of P→W messages only; data upload always uses 0. W→P messages carry no counter and are decrypted with counter 0. The u16 wraps after 65 535 messages; WearBridge refuses to send then and asks for a reconnect. *Superseded (kept for history): "starts at 0 and is written as u16 before the ciphertext".* | – | – | CONFIRMED-SOURCE (`S/XiaomiCharacteristic.java:108-117, 440-490`; `S/XiaomiAuthService.java:188-199`) + CONFIRMED-TEST |
 | SPP v2 | AES-CTR/NoPadding | IV = the key itself (encKey for P→W, decKey for W→P). GB comment: "I wish I was kidding". | none | CONFIRMED-SOURCE (`S/XiaomiAuthService.java:368-394`) + CONFIRMED-TEST |
 | MAC check off | `RedmiSmartBandProCoordinator.checkDecryptionMac()` returns false ("Sometimes it fails to decrypt with an invalid mac", issue 3766). GB then strips the 4 tag bytes without checking them. | – | – | CONFIRMED-SOURCE (`D/redmismartbandpro/RedmiSmartBandProCoordinator.java:56-60`; `S/XiaomiAuthService.java:349-350`) + CONFIRMED-TEST (`verifyTag = false` path; model in `skipMacCheck`) |
 
@@ -550,8 +555,14 @@ Find phone: watch `11` start, phone answers `12 01` (the watch sends the mode on
   (`J/model/Alarm.java:28-37`), the same layout as WearBridge's `Alarm.repeatDays`.
 * Slots: GB gives every Huami and Zepp OS model 10 (`J/devices/huami/HuamiCoordinator.java:109-111`)
   and allows smart wake-up on all of them (`J/devices/huami/zeppos/ZeppOsCoordinator.java:334-336`).
-* Default encryption before the services list arrives: alarms off, notifications on (each service's
-  constructor, `super(support, false)` / `super(support, true)`); the list overrides it.
+* Encryption per endpoint comes **only** from the services list: GB encrypts when
+  `mIsEncrypted.contains(endpoint)` (`Z/ZeppOsSupport.java:1126-1131`, parameter `encryptIgnored`).
+  That set starts empty (`:196`) and is cleared and refilled from each services list
+  (`:1188-1206`), so before the list arrives everything is sent **unencrypted**. The services'
+  constructors do pass a default (`super(support, false)` for alarms, `super(support, true)` for
+  notifications), but `writeToChunked2021` ignores it. CONFIRMED-SOURCE. *Corrected 2026-12-14; the
+  bullet said "Default encryption before the services list arrives: alarms off, notifications on
+  (each service's constructor); the list overrides it", which misread the ignored parameter.*
 
 **Live heart rate `0x001d`** (`J/devices/huami/Huami2021Service.java:94-104`; `Z/ZeppOsSupport.java:394-417, 1499-1523`):
 * Phone `04 | mode`: `01` start, `02` continue, `00` stop. GB sends "continue" when realtime is

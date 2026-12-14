@@ -109,7 +109,7 @@ Bluetooth exceptions never reach the UI.
 ```
 DeviceManager (app)  ── one connection loop per device ──►  WearableDevice (driver)
                                                                   │
-                                    XiaomiSppChannel (framing, encryption, reassembly)
+               XiaomiChannel: XiaomiSppChannel or XiaomiBleChannel (framing, encryption, reassembly)
                                                                   │
                                     StreamLink / GattLink (core/protocol interfaces)
                                                                   │
@@ -130,6 +130,12 @@ DeviceManager (app)  ── one connection loop per device ──►  WearableDe
   5 min cap). `DeviceManager` waits for the adapter to be ON before retrying, stops on errors a
   retry cannot fix (missing key, auth failure, missing permission, unsupported), and never runs
   two loops for one device (a mutex guards the device map).
+* **Xiaomi transports.** `XiaomiDevice` owns authentication, dispatch, features and activity
+  sync, and talks to the watch through `XiaomiChannel` (ADR-014). `XiaomiSppChannel` frames SPP
+  v1/v2 over a `StreamLink`; `XiaomiBleChannel` runs Gadgetbridge's per-characteristic packet
+  layer over a `GattLink` (stop-and-wait with acks, chunking, missing-chunk requests, the
+  encrypted-index prefix). The channel reports which handshake the watch needs (`authMode`):
+  encrypted on SPP and BLE UUID set 1, clear-text user ID on sets 2–5.
 * **Link loss.** `XiaomiDevice` watches the channel's link state after `Ready`. A drop becomes
   `Failed(LinkLost)`, which the manager's loop turns into a backoff retry. A read stream that
   fails with an error closes the link, so it ends the same way.
@@ -338,3 +344,20 @@ OpenSSL's `sect163r2`, including a device key from Gadgetbridge's sources
 (BLUETOOTH_PROTOCOLS.md B1.1). Its loops and branches do not depend on secret bits, but the JVM
 gives no constant-time guarantee. The keys are ephemeral and used once per connection.
 
+### ADR-014 One Xiaomi driver over two transports; bonding is a model property
+**Decision:** the Xiaomi command layer (`XiaomiDevice`) is shared by SPP and BLE through a small
+`XiaomiChannel` interface (open, `authMode`, session keys, `onAuthenticated`, send, close, inbound
+flow, link state). BLE-only models use `XiaomiBleChannel`; models Gadgetbridge drives over either
+transport stay on SPP (KNOWN_LIMITATIONS D2). Whether pairing creates an Android bond first is a
+field of `DeviceModel` (`bondBeforeConnect`, default: Classic only). Xiaomi BLE models set it,
+because Gadgetbridge bonds every `REQUIRE_KEY` device and fails pairing when the bond fails.
+**Why:** the protobuf commands, authentication and activity files are the same on both transports
+in Gadgetbridge (`XiaomiSupport` with `XiaomiSppSupport` or `XiaomiBleSupport`), so one command
+layer avoids two copies of every feature and lets the BLE models reuse the SPP features' tests. The
+interface stays internal to `device/xiaomi`. Bonding was decided by the transport until now; that
+cannot express "BLE, but bond like the reference does". Whether the BLE watches need the bond is
+unknown (KNOWN_LIMITATIONS BLE-6), so WearBridge follows the only flow known to work on hardware.
+**Credentials:** clear-text BLE watches authenticate with a numeric user ID instead of the key.
+It is stored like the key, as a separate secret (`xiaomi_user_id`) in `KeystoreSecretStore`. The
+pairing screen asks for what `XiaomiModels.credentialFor` names, and clears both secret names
+before storing, so a credential of the other kind never lingers.
