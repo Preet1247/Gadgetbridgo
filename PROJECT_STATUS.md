@@ -40,7 +40,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Xiaomi SPP v1/v2 driver: auth, encryption, info, battery, time, notifications, calls, alarms, HR, steps, music, find device/phone, link loss | Known-answer crypto vectors, 7 framing tests, 12 end-to-end simulator tests |
 | Xiaomi activity and sleep history sync (daily details v1–4, sleep stages v2) | 30 driver tests (sync, transfer, parsers, file ids) + 5 DeviceManager tests |
 | Robustness against malformed watch input (audit H1, M4) | 5 tests, including 800 random commands over SPP v1 and v2 |
-| Zepp OS protocol core (`device/zeppos`): chunked transport and encryption, B-163 key exchange, auth messages | 20 tests against OpenSSL and Python vectors; no driver, no device |
+| Zepp OS protocol core (`device/zeppos`): chunked transport and encryption, B-163 key exchange, auth messages; codecs for services list, connection, battery, time, find device, notifications, calls, alarms | 32 tests against OpenSSL and Python vectors and hand-assembled bytes; no driver, no device |
 | Parser fuzz tests: every parser that reads watch data, seeded random input | 10 tests, about 40,000 inputs; found and fixed audit L21 (a decades-long night from a corrupt sleep header) |
 | Simulated Xiaomi watch with fault injection and activity files | used by the end-to-end, sync, robustness and DeviceManager tests |
 | Android Bluetooth layer (RFCOMM, GATT queue, scanner, bonding, adapter state) | type-checked |
@@ -75,7 +75,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 110 / 110 passed |
+| JVM (`jvmTests`) | 122 / 122 passed |
 | App unit tests (JVM harness) | 33 / 33 passed |
 | Android type-check | 0 errors |
 | Robolectric storage | not run (needs AGP) |
@@ -108,3 +108,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Zepp OS protocol core added (ADR-013); 110 JVM tests. |
 | 2026-12-14 | Accessibility pass by code review: switch rows, alarm controls, day chips. |
 | 2026-12-14 | Zepp OS connection sequence and first services (battery, time, find device, notifications, calls, alarms) read from GB and specified in BLUETOOTH_PROTOCOLS B1.2, ready for the driver. |
+| 2026-12-14 | Codecs for those Zepp OS services (`device/zeppos/services`), 12 tests; Zepp OS module now 32 tests. |

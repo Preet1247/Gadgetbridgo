@@ -147,6 +147,9 @@ entries, no driver and no simulator** for them. They are not detected during a s
 Zepp OS (since 2026-12-14): the module `device/zeppos` holds the protocol core only, meaning the
 "2021" chunked transport with its encryption, the B-163 key exchange and the authentication
 messages. It is tested against independent vectors (OpenSSL and Python), not against a device.
+Since the same day it also has message codecs for the first services (services list, connection,
+battery, time, find device, notifications and calls, alarms), checked against bytes assembled from
+GB's code. Without GATT setup and a driver these change nothing in the matrix below.
 Nothing in the app uses it yet, so every cell of the row stays ❌.
 
 | Family | GB support (coordinator) | GB transport | Level | Pair | Battery | Info | Time | Notif. | Calls | Alarms | HR RT | Steps | Sleep | Activity | Music | Find dev. | Find ph. | Weather |

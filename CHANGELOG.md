@@ -11,6 +11,10 @@ Versions follow semantic versioning once the first release is tagged.
 - **Zepp OS protocol core (`device/zeppos`, no driver yet):** the Huami 2021 chunked transport
   with its encryption, B-163 elliptic-curve key exchange (own implementation, checked against
   OpenSSL), and the authentication messages. Not usable with a watch yet.
+- **Zepp OS service codecs (`device/zeppos/services`, no driver yet):** encode and decode for the
+  services list, connection (MTU, ping), battery, current time, find watch / find phone,
+  notifications and calls, and alarms, as Gadgetbridge sends them. Notification text has NUL
+  characters removed and the body is cut at 512 characters without splitting a character.
 - **Core (JVM):** domain model with capability-based device abstraction and support levels;
   transport interfaces for GATT and RFCOMM; serial operation queue with timeouts and stale-callback
   protection; request correlation; reconnect backoff with jitter; CRC utilities; protobuf

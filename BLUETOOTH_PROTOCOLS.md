@@ -522,9 +522,10 @@ both is INFERRED from this; a capture would settle it. Incoming chunks carry the
 byte 2 = `00` normal / `01` charging (GB warns when the reply is not 21 bytes in total).
 `Z/ZeppOsSupport.java:420-424, 1601-1613`; `H/HuamiBatteryInfo.java` (field comments and getters).
 
-**Find device `0x001a`:** phone `03` start / `06` stop; watch `04` ack. Find phone: watch `11`
-start, phone answers `12 01`; watch `13` stop; `15` mode. `Z/ZeppOsSupport.java:302-323, 1455-1497`;
-constants `Huami2021Service.java:39-47`.
+**Find device `0x001a`:** phone `03` start / `06` stop; watch `04` ack, `07` stopped on the watch.
+Find phone: watch `11` start, phone answers `12 01` (the watch sends the mode only after it); watch
+`13` stop; phone `14` when the phone was found; watch `15 | mode` (0 vibrate, 1 ring).
+`Z/ZeppOsSupport.java:287-323, 1455-1497`; constants `Huami2021Service.java:39-47`.
 
 **Notifications `0x001e`** (`Z/services/ZeppOsNotificationService.java`):
 * Capabilities: phone `01`; watch `02 | version u8 | …`. For version ≥ 4: u16, u8, u8, `n` u16,
@@ -547,6 +548,19 @@ constants `Huami2021Service.java:39-47`.
   repeat, … (:157-216). Watch `0f` = alarms changed on the watch (GB re-requests).
 * `repeat` uses GB's alarm bits: Monday = 0x01 … Sunday = 0x40, 0 = once
   (`J/model/Alarm.java:28-37`), the same layout as WearBridge's `Alarm.repeatDays`.
+* Slots: GB gives every Huami and Zepp OS model 10 (`J/devices/huami/HuamiCoordinator.java:109-111`)
+  and allows smart wake-up on all of them (`J/devices/huami/zeppos/ZeppOsCoordinator.java:334-336`).
+* Default encryption before the services list arrives: alarms off, notifications on (each service's
+  constructor, `super(support, false)` / `super(support, true)`); the list overrides it.
+
+**Implementation status (2026-12-14):** every message above has an encoder or parser in
+`device/zeppos/src/main/kotlin/dev/wearbridge/device/zeppos/services/`, tested in
+`ZeppOsServicesTest` against bytes assembled by hand from the cited code (CONFIRMED-TEST for the
+encoding, not for watch behaviour). Deliberate differences from GB: replies that are short or carry
+impossible values (battery level outside 0-100, alarm hour 24, slot 10, repeat bit 7) are refused
+instead of stored or defaulted (GB reports 50 % for a short battery record); NUL is removed from
+notification strings; the body is cut without splitting a surrogate pair; all notifications use
+type `FA` and offer no reply; the watch's "mute call" maps to WearBridge's MUTE (GB: IGNORE).
 
 Not read yet: heart rate (`0x001d`), steps (`0x0016`), music, weather, activity fetch, device settings
 (config service). Model detection: GB matches Zepp OS models by Bluetooth name per coordinator;
