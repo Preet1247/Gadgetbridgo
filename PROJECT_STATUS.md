@@ -65,11 +65,11 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 
 | Task | Worker | Notes |
 |---|---|---|
-| CI run for the schema, lint and keep-files commit: confirm the committed schema matches what Room generates (no warning) | Lead | *Done: lint warnings reviewed and Room schema committed (L20).* |
+| Xiaomi sleep details files (ACTIVITY/0x08) | Lead | Parser and tests in progress |
 
 ## Pending
 
-1. ~~First AGP build in CI~~ done 2026-12-14; ~~commit the Room schema (L20), review lint warnings~~ done 2026-12-14. Once CI confirms the committed schema, make a schema difference fail CI instead of warning.
+1. ~~First AGP build in CI~~ done 2026-12-14; ~~commit the Room schema (L20), review lint warnings~~ done 2026-12-14. ~~Once CI confirms the committed schema, make a schema difference fail CI~~ done (run 49382252005 matched).
 2. Hardware tests (TESTING_REPORT §5, now including activity sync and the volume key), starting with an SPP Xiaomi model.
 3. Smart Band 10/11/11 Pro confirmation with a real device.
 4. Hardware check of the Xiaomi BLE path: MTU, bonding (BLE-6), the encrypted-set handshake at low MTU (BLE-2), `AndroidGattLink` with `autoConnect = false`.

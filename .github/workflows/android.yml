@@ -78,9 +78,12 @@ jobs:
           ./gradlew -q :core:storage:kspDebugKotlin --rerun :core:storage:copyRoomSchemas
           changes="$(git status --porcelain -- core/storage/schemas)"
           if [ -n "$changes" ]; then
-            echo "::warning::Room schema not committed or changed (KNOWN_LIMITATIONS L20):"
+            # A schema change needs a new database version, a migration and the new JSON committed.
+            echo "::error::Room schema differs from the committed files (SECURITY_AUDIT L20):"
             echo "$changes"
-            find core/storage/schemas -name '*.json' -print -exec cat {} \;
+            git diff -- core/storage/schemas || true
+            git ls-files --others --exclude-standard -- core/storage/schemas | while read -r f; do echo "== $f"; cat "$f"; done
+            exit 1
           else
             echo "Room schema matches the committed files."
           fi
