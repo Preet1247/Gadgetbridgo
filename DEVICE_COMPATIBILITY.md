@@ -55,21 +55,21 @@ the user. A level is never raised without evidence.
 
 | Model | GB support | Transport | Level | Pair | Battery | Info | Time | Notif. | Calls | Alarms | HR RT | Steps | Sleep | Activity | Music | Find dev. | Find ph. | Weather |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Xiaomi Smart Band 11 Pro | **no** (not in v0.83.0) | INFERRED Classic → SPP | `INFERRED` | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | ❌ | ❌ | 🧪 | 🧪 | 🧪 | ❌ |
-| Xiaomi Smart Band 11 | **no** (not in v0.83.0) | INFERRED Classic → SPP | `INFERRED` | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | ❌ | ❌ | 🧪 | 🧪 | 🧪 | ❌ |
-| Xiaomi Smart Band 10 | **no** (not in v0.83.0) | INFERRED Classic → SPP | `INFERRED` | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | ❌ | ❌ | 🧪 | 🧪 | 🧪 | ❌ |
-| Xiaomi Smart Band 9 Pro | yes, `MiBand9ProCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Xiaomi Smart Band 9 | yes, `MiBand9Coordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Xiaomi Smart Band 8 Pro | yes, `MiBand8ProCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Redmi Watch 4 | yes, `RedmiWatch4Coordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Redmi Watch 5 Active | yes, `RedmiWatch5ActiveCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Redmi Watch 5 Lite | yes, `RedmiWatch5LiteCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Xiaomi Watch S1 Pro | yes, `XiaomiWatchS1ProCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | —³ | ✅ | ❌ |
-| Xiaomi Watch S3 | yes, `XiaomiWatchS3Coordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Redmi Watch 3 Active | yes, `RedmiWatch3ActiveCoordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Redmi Watch 3 | yes, `RedmiWatch3Coordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Xiaomi Watch S1 Active | yes, `XiaomiWatchS1ActiveCoordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | —³ | ✅ | ❌ |
-| Xiaomi Watch S1 | yes, `XiaomiWatchS1Coordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | —³ | ✅ | ❌ |
+| Xiaomi Smart Band 11 Pro | **no** (not in v0.83.0) | INFERRED Classic → SPP | `INFERRED` | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | ❌ |
+| Xiaomi Smart Band 11 | **no** (not in v0.83.0) | INFERRED Classic → SPP | `INFERRED` | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | ❌ |
+| Xiaomi Smart Band 10 | **no** (not in v0.83.0) | INFERRED Classic → SPP | `INFERRED` | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | ❌ |
+| Xiaomi Smart Band 9 Pro | yes, `MiBand9ProCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Xiaomi Smart Band 9 | yes, `MiBand9Coordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Xiaomi Smart Band 8 Pro | yes, `MiBand8ProCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Watch 4 | yes, `RedmiWatch4Coordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Watch 5 Active | yes, `RedmiWatch5ActiveCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Watch 5 Lite | yes, `RedmiWatch5LiteCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Xiaomi Watch S1 Pro | yes, `XiaomiWatchS1ProCoordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | —³ | ✅ | ❌ |
+| Xiaomi Watch S3 | yes, `XiaomiWatchS3Coordinator` | BT_CLASSIC → SPP | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Watch 3 Active | yes, `RedmiWatch3ActiveCoordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Redmi Watch 3 | yes, `RedmiWatch3Coordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
+| Xiaomi Watch S1 Active | yes, `XiaomiWatchS1ActiveCoordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | —³ | ✅ | ❌ |
+| Xiaomi Watch S1 | yes, `XiaomiWatchS1Coordinator` | BOTH → SPP⁴ | `SIMULATOR_TESTED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | —³ | ✅ | ❌ |
 | Xiaomi Smart Band 8 Active | yes, `MiBand8ActiveCoordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Xiaomi Smart Band 8 | yes, `MiBand8Coordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Xiaomi Smart Band 7 Pro | yes, `MiBand7ProCoordinator` | BLE → none | `DETECTION_ONLY` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -88,8 +88,9 @@ a user-supplied pairing key (`BONDING_STYLE_REQUIRE_KEY`, `XiaomiCoordinator.jav
 1. **Calls**: an incoming call is shown on the watch, and the watch's *reject* or *ignore* is
    received and logged. WearBridge holds no phone-call permission, so it cannot end or silence the
    call. Call end (dismiss with id 0, package "phone") is implemented but not asserted by a test.
-2. **Steps**: only today's running total from the realtime stream (8,47) while connected. It is
-   stored as a daily maximum (app `DeviceManagerTest`). No step history is synced.
+2. **Steps**: today's running total from the realtime stream (8,47) while connected, stored as a
+   daily maximum (app `DeviceManagerTest`). Per-minute step history arrives with the activity sync
+   (footnote 7); a day's total is then the higher of the two.
 3. GB sets `supportsFindDevice() = false` for Watch S1, S1 Active and S1 Pro. WearBridge leaves
    `FIND_DEVICE` out of those models.
 4. GB's connection type is `BOTH`, so GB uses **BLE by default** and Classic only when the user
@@ -100,12 +101,19 @@ a user-supplied pairing key (`BONDING_STYLE_REQUIRE_KEY`, `XiaomiCoordinator.jav
    alarms". GB also disables CCM tag checking for it (`checkDecryptionMac() = false`, issue 3766).
    WearBridge has that model in `skipMacCheck`, ready for a future BLE driver.
 6. GB sets `supportsRealtimeData() = false` for the Mi Watch Lite.
+7. **Sleep and Activity** (simulator-tested, 2026-12-14): a manual "Sync activity" fetches the
+   watch's activity files over SPP v1 and v2 (subtypes 8/1, 8/2, 8/3, 8/5 and the activity
+   channel; [BLUETOOTH_PROTOCOLS.md A8.4a](BLUETOOTH_PROTOCOLS.md)). Imported: daily details
+   versions 1–4 (per-minute steps and heart rate) and sleep stages version 2 (deep, light, REM,
+   awake). Not imported: daily summaries, sleep details, manual samples (SpO2, stress), workouts
+   and GPS; those files are acknowledged as GB does, so the watch may delete them
+   (KNOWN_LIMITATIONS F1). No automatic or periodic sync (ADR-009). Tests:
+   `XiaomiActivitySyncTest`, `ActivityParsersTest`, `ActivityFileTransferTest`,
+   `XiaomiActivityFileIdTest`; app `DeviceManagerTest` (stored before acknowledged).
 
-**Sleep and Activity** are ❌ for every model. WearBridge does not yet fetch activity files
-(subtypes 8/1, 8/2, 8/3, 8/5 and the activity channel; see
-[BLUETOOTH_PROTOCOLS.md A8.4a](BLUETOOTH_PROTOCOLS.md)). Work on this is in progress. These cells
-change only when that code exists and has a simulator test, and even then they move to ✅
-(simulator-tested), not to hardware-verified.
+**Sleep and Activity** were ❌ for every model until 2026-12-14 (history kept here: the cells
+changed only once the code existed and had simulator tests). They are now ✅ *simulator-tested* for
+the SPP models (footnote 7) and 🧪 for the inferred ones. None is hardware-verified.
 
 **What "simulator-tested" covers.** All end-to-end tests (`XiaomiEndToEndTest`, app
 `DeviceManagerTest`) instantiate the **Smart Band 9** model entry. The other `SIMULATOR_TESTED`
@@ -122,7 +130,9 @@ feature:
 | Calls | `notifications and calls reach the watch` (ringing); reject in `watch initiated events…` | v2 |
 | Alarms | `alarms can be created, edited, listed and deleted` | v1 + v2 |
 | HR realtime, steps | `watch initiated events…` (HR 72), `features reach the watch…` (enable); app `DeviceManagerTest` `realtime heart rate and steps are persisted` | v1 + v2 |
-| Music | `features reach the watch…` (track info), `watch initiated events…` (next, volume up) | v1 + v2 |
+| Music | `features reach the watch…` (track info), `watch initiated events…` (next, volume request 100) | v1 + v2 |
+| Activity and sleep history | `XiaomiActivitySyncTest` (daily details + sleep stages, bad CRC not acked, mid-file timeout, link drop, files without a parser, caller storage failure); parsers and transfer in `activity/*Test` | v1 + v2 |
+| Malformed input from the watch | `XiaomiRobustnessTest` (truncated and overflowing commands, 800 random commands, garbage between frames, failing read stream, oversized outgoing command) | v1 + v2 |
 | Find device / find phone | `features reach the watch…` / `watch initiated events…` (start, then phone-found) | v1 / v2 |
 | Link loss, reconnect | `dropped link after ready…`; app `DeviceManagerTest` backoff tests | v2 |
 | Discovery | `discovery matches gadgetbridge name patterns` (Band 9, 9 Pro, 10, Redmi Watch 3 Active, Watch S3 eSIM; rejects lower-case hex) | – |
@@ -149,7 +159,7 @@ see that note.
 
 | Model | GB support | Transport | Level | Pair | Battery | Info | Time | Notif. | Calls | Alarms | HR RT | Steps | Sleep | Activity | Music | Find dev. | Find ph. | Weather |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| WearBridge Demo Watch | no (WearBridge only) | in-process `SimulatedXiaomiWatch`, SPP v2 framing; no radio | `SIMULATED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| WearBridge Demo Watch | no (WearBridge only) | in-process `SimulatedXiaomiWatch`, SPP v2 framing; no radio | `SIMULATED` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅² | ✅⁷ | ✅⁷ | ✅ | ✅ | ✅ | ❌ |
 
 The demo watch (`app/.../devices/DemoWatch.kt`) has:
 - name "WearBridge Demo Watch";
@@ -213,7 +223,7 @@ in [XIAOMI_PROTOCOL.md §7](docs/research/XIAOMI_PROTOCOL.md).
 | Same handshake (nonces, HKDF "miwear-auth", AES-CCM, AES-CTR on v2) | Same across every Xiaomi model in GB | The vendor changed the key derivation or the ciphers |
 | Same command numbers and protobuf fields | `xiaomi.proto` is shared by all models in GB | Fields were renumbered or moved |
 | Same 32-hex-digit pairing key | All Xiaomi coordinators in GB | Key format changed |
-| Capability set = the SPP driver's 12 features | Same driver | Firmware dropped or changed a feature |
+| Capability set = the SPP driver's 14 features (12 until 2026-12-14, before activity and sleep sync) | Same driver | Firmware dropped or changed a feature |
 
 **Why connecting is still allowed.** `INFERRED` lets the user run an explicit, clearly labelled
 experiment. That is the only way to collect the evidence needed to promote or reject these

@@ -4,14 +4,14 @@ What has been tested, how, and what has **not** been tested yet. This file is up
 test run changes the picture. Results are recorded with date and environment, and older entries
 are kept in the history at the end.
 
-## 1. Current status (2026-12-14)
+## 1. Current status (2026-12-14, after commit `3275075`)
 
 | Layer | Status | How |
 |---|---|---|
-| Protocol, crypto, framing, engine (JVM modules) | ✅ **44 tests, 0 failures** | `./gradlew -Pwearbridge.jvmOnly=true jvmTests` |
-| App logic: notification rules, auth keys, DeviceManager with simulated watch | ✅ **19 tests, 0 failures** | JVM harness (see §3). In CI, `./gradlew :app:testDebugUnitTest` |
+| Protocol, crypto, framing, engine, Xiaomi driver, activity sync (JVM modules) | ✅ **80 tests, 0 failures** | `./gradlew -Pwearbridge.jvmOnly=true jvmTests` |
+| App logic: notification rules, auth keys, DeviceManager with simulated watch, activity rows, sleep nights | ✅ **33 tests, 0 failures** | JVM harness (see §3). In CI, `./gradlew :app:testDebugUnitTest` |
 | Android modules compile | ⚠️ **Type-checked only** | Kotlin compiler against the Android 16 framework (`android-all`) and Compose Multiplatform 1.8.2 desktop jars, with small stubs for androidx APIs. No errors, no warnings except known Room annotation-target notes. |
-| Room code generation, schema export, Robolectric storage tests (4) | ❌ **Not run** | Needs the Android Gradle Plugin from Google Maven, which this environment cannot reach |
+| Room code generation, schema export, Robolectric storage tests (4) | ❌ **Not run** | Needs the Android Gradle Plugin from Google Maven, which this environment cannot reach. The SQL of the two queries changed on 2026-12-14 (daily step totals, export paging) was run against SQLite 3.53 with Python, including `EXPLAIN QUERY PLAN`; that is not Room's KSP validation. |
 | APK assembly, R8, resource merge, lint | ❌ **Not run** | Same reason. CI workflow prepared (`.github/workflows/android.yml`) |
 | UI tests | ❌ None yet | Planned: Compose UI tests for navigation, permission denial, error rendering |
 | Physical hardware | ❌ **None** | No wearable is available to the team. Nothing is hardware-verified. |
@@ -24,24 +24,31 @@ are kept in the history at the end.
 * permission policy is minimal per API level (no phone/contacts permissions, `INTERNET` listed as not requested)
 * battery level is validated
 
-### core/protocol (16)
-* `BytesTest`: CRC check values match the CRC catalogue; reader and writer agree on endianness; hex parsing tolerates separators
-* `EngineTest`: operations never overlap and run in FIFO order; a lost callback times out instead of stalling the queue; retryable failures are retried then surfaced; pending requests correlate responses registered before sending; `failAll` releases waiters on disconnect; reconnect backoff grows, caps and stays within jitter bounds
-* `LogBufferTest`: secret and personal payloads never reach the buffer; without debug mode only lifecycle and errors are kept, without payloads; ring buffer keeps the newest events; MAC addresses are masked
-* `ProtoTest`: encodes canonical protobuf examples; round trips nested messages and repeated fields; rejects truncated input
+### core/protocol (17)
+* `BytesTest` (3): CRC check values match the CRC catalogue; reader and writer agree on endianness; hex parsing tolerates separators
+* `EngineTest` (7): operations never overlap and run in FIFO order; a lost callback times out instead of stalling the queue; retryable failures are retried then surfaced; pending requests correlate responses registered before sending; requests with the same key are serialised instead of failing (audit M5); `failAll` releases waiters on disconnect; reconnect backoff grows, caps and stays within jitter bounds
+* `LogBufferTest` (4): secret and personal payloads never reach the buffer; without debug mode only lifecycle and errors are kept, without payloads; ring buffer keeps the newest events; MAC addresses are masked
+* `ProtoTest` (3): encodes canonical protobuf examples; round trips nested messages and repeated fields; rejects truncated input and a length varint near `Long.MAX_VALUE` (audit M7)
 
-### device/xiaomi (25)
+### device/xiaomi (60)
 * `CryptoKnownAnswerTest` (6): session keys match an independently computed HKDF-SHA256 vector; handshake HMACs match; AES-CCM matches the Python `cryptography` library; a tampered CCM tag is rejected unless verification is disabled (needed for one model); AES-CTR with key-as-IV matches; auth-key parsing is strict. Vectors: `docs/research/vectors/gen.py`.
 * `FramingTest` (7): SPP v1 version request matches the documented layout; v1 round trip; v2 checksum is CRC-16/ARC and matches a Python port of Gadgetbridge's code; corrupt v2 packets are skipped without losing alignment; Gadgetbridge's session-config bytes are reproduced exactly; the deframer reassembles arbitrary splits and skips garbage; session-config decoding tolerates the known quirky payload.
-* `XiaomiEndToEndTest` (12), real driver against `SimulatedXiaomiWatch`: SPP v2 connect/auth/info; SPP v1 including fallback when the version request is unanswered; a dropped link becomes "link lost" and reconnect works; a wrong key fails with a clear auth error and leaks no secret into the log; a missing key is reported before any connection; an unresponsive device times out instead of hanging; alarms are created, edited, listed and deleted; notifications and calls reach the watch; watch-initiated events (find phone, music keys, dismiss, find-phone stop) are surfaced; feature commands reach the watch and battery updates are pushed; detection-only models refuse to connect; discovery matches Gadgetbridge's name patterns.
+* `XiaomiEndToEndTest` (12), real driver against `SimulatedXiaomiWatch`: SPP v2 connect/auth/info; SPP v1 including fallback when the version request is unanswered; a dropped link becomes "link lost" and reconnect works; a wrong key fails with a clear auth error and leaks no secret into the log; a missing key is reported before any connection; an unresponsive device times out instead of hanging; alarms are created, edited, listed and deleted; notifications and calls reach the watch; watch-initiated events (find phone, music keys including the requested volume, dismiss, find-phone stop) are surfaced; feature commands reach the watch and battery updates are pushed; detection-only models refuse to connect; discovery matches Gadgetbridge's name patterns.
+* `XiaomiRobustnessTest` (5), audit H1 and M4, over SPP v1 and v2: a truncated nested message and an overflowing length are dropped and the connection keeps working; 400 random command payloads per version never break the device (no unexpected-failure log, still Ready, battery push still applied); garbage between frames is skipped; a failing read stream becomes "link lost", not a crash; a command too large for one frame is refused and the session stays usable.
+* `XiaomiActivitySyncTest` (8), real driver against the simulator's activity files: daily details and sleep stages sync over SPP v1 and v2; a file with a bad CRC is not acknowledged and the others still sync; a watch that stops mid-file times out that file only; a link drop during sync fails cleanly and the device can reconnect and sync; files without a parser are acknowledged as GB does; a file the caller fails to store is not acknowledged; concurrent syncs run one after the other; sync needs a ready device.
+* `ActivityFileTransferTest` (7): standard CRC-32; container length and trailing CRC; chunk header (total, then number, little-endian); parts joined in arrival order; part 1 restarts a file and stray parts are appended as GB does; out-of-order parts complete early and are caught by the CRC; an absurd declared size is rejected.
+* `ActivityParsersTest` (7): daily details v2 (present groups, validity bits, extra entry); v3 and v4 (reading past SpO2, stress, light, body momentum); truncated records, empty headers and unknown versions rejected; groups beyond the header; sleep stages v2 summary and records; files without data, other versions and the stage mapping; only daily details and sleep stages are parsed.
+* `XiaomiActivityFileIdTest` (8): GB's decode and encode vectors (the encode vector only matches through bit-field truncation, see REVERSE_ENGINEERING_REPORT §5 #11); list decode/encode; all-zero id invalid; lists not a multiple of 7 bytes rejected; negative time zones and every flag bit round-trip; fetch order is GB's priority order; log description carries no timestamp.
 
-### app (19)
+### app (33)
 * `NotificationRulesTest` (8): forwarding off means nothing is forwarded; per-app allow and default rules; own, ongoing, group-summary, local-only and empty notifications are ignored; incoming calls need call alerts, not message forwarding; ongoing and outgoing calls are not treated as ringing (`EXTRA_CALL_TYPE`, and the full-screen-intent fallback before Android 12); category mapping; stable, non-negative wear ids.
 * `AuthKeysTest` (3): 32-hex-digit keys with optional `0x` prefix; models without a key requirement; the demo key is the documented public value.
-* `DeviceManagerTest` (8), with an in-memory `DeviceStore` and the simulated watch: pairing stores the device only after it authenticated; a wrong key fails with `AuthFailed` and stores nothing; a dropped link is reconnected with backoff (`WaitingToReconnect(1)`, then Ready); no reconnect while auto-reconnect is off; waits for Bluetooth to be on before reconnecting (`BluetoothOff` is shown meanwhile); realtime heart rate and steps are persisted; disconnect stops the loop and forget removes the device; stored auto-connect devices are connected on start.
+* `DeviceManagerTest` (17), with an in-memory `DeviceStore` and the simulated watch: pairing stores the device only after it authenticated; pairing keeps the paired connection and opens no second one; a wrong key fails with `AuthFailed` and stores nothing; a dropped link is reconnected with backoff (`WaitingToReconnect(1)`, then Ready); no reconnect while auto-reconnect is off; waits for Bluetooth to be on before reconnecting (`BluetoothOff` is shown meanwhile); realtime heart rate and steps are persisted; disconnect stops the loop and forget removes the device; activity sync stores every file before acknowledging it and records the sync time; a storage failure fails the sync and leaves the file on the watch; a started sync runs once at a time and publishes its progress; sync on a disconnected device stores nothing; the demo watch history is readable by the driver; saved devices are connected only once `connectSaved()` is called (audit M3); `connectSaved()` does not reconnect a device the user disconnected; turning auto-connect off stops the retries (audit L5); with auto-connect off a connected device stays connected but is not reconnected.
+* `ActivityRowsTest` (3): step days follow the local calendar; heart-rate rows only for minutes with a reading; sleep without stages is kept as one unknown span.
+* `SleepNightsTest` (2): spans are grouped into nights per device, newest first; an unknown stage name counts as unknown.
 
 ### core/storage — `StorageTest` (4, Robolectric; not yet run)
-* daily steps keep the highest value per day; forgetting a device removes its data; export then import restores everything; pruning applies retention.
+* daily steps keep the highest value per day, and the daily total takes the highest device (not the sum) and ignores demo rows on days with real data; forgetting a device removes its data; export then import restores everything; pruning applies retention.
 
 ## 3. How the Android code was checked without the Android Gradle Plugin
 
@@ -76,7 +83,13 @@ behaviour on Android. Only the CI build and real devices can.
 * AES-CCM (v1) and AES-CTR (v2) encryption;
 * device info, battery (including pushes), clock, alarms (with a capacity limit), notifications,
   calls, dismissals, music info and keys, find device, find phone, realtime heart rate and steps;
-* fault injection: `silent` (never answers), `answersVersion = false`, `dropConnection()`.
+* activity files (`SimulatedXiaomiActivity`): the (8,1)/(8,2) id lists, (8,3) requests answered
+  with daily-details and sleep-stages files in `total | part | bytes` chunks on the activity
+  channel, and (8,5) acks that delete the file;
+* fault injection: `silent` (never answers), `answersVersion = false`, `dropConnection()`, bad
+  CRC and stalled activity files, and the robustness hooks `sendRawCommand()` (any bytes as an
+  encrypted command), `sendRawBytes()` (unframed bytes) and `failIncoming()` (the read stream
+  fails).
 
 The simulator was written from the same protocol notes as the driver. **It can therefore share
 the driver's misunderstandings.** It proves that the code is internally consistent and robust,
@@ -109,9 +122,16 @@ Android version and phone model in [DEVICE_COMPATIBILITY.md](DEVICE_COMPATIBILIT
     below 2 % per day attributed to WearBridge.
 13. **Protocol log:** export a debug log and confirm it contains no key, nonce, notification
     text or health values.
+14. **Activity sync:** wear the band for a day and a night, then "Sync activity". Compare the
+    step total, a few heart-rate minutes and the sleep stages with the band's own screens. Run
+    the sync again: nothing is duplicated. Note which file types are listed as unsupported.
+15. **Volume key:** with the phone at about 80 % and about 20 % media volume, press volume down
+    and up on the band; each press moves the phone's volume one step the right way.
 
 ## History
 
 | Date | Change |
 |---|---|
 | 2026-12-14 | JVM suite 44/44 passing. App unit tests 19/19 passing in the JVM harness. Android modules type-check. No AGP build, no hardware. |
+| 2026-12-14 | After the first audit fixes and the activity and sleep sync (`27bf153`): JVM suite 75/75, app tests 30/30 in the JVM harness; type-check clean. |
+| 2026-12-14 | After the second audit fix batch (`3275075`: H1, M3, M4, M6, L1, L3–L7, L11, L15, L19, SPPv2 ack after handling): JVM suite 80/80 (new `XiaomiRobustnessTest`), app tests 33/33 (four new DeviceManager tests, one replaced); type-check clean. New SQL checked with SQLite only. Still no AGP build, no hardware. |

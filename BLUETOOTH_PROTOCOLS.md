@@ -92,7 +92,7 @@ be supported later.
 | Command | 1) P→W session START request (opcode 1, sequence 0). 2) When any SESSION_CONFIG packet arrives, GB starts the auth handshake (it does not check the opcode). 3) DATA packets carry protobuf commands. CONFIRMED-SOURCE (`S/XiaomiSppProtocolV2.java:101-105, 129-138`) + CONFIRMED-TEST (simulator). |
 | Payload | `A5 A5` \| type (low nibble) \| sequence u8 \| payload length u16 \| CRC-16/ARC of payload u16 \| payload. DATA payload = channel \| opcode (1 plaintext, 2 encrypted) \| bytes. See A5.2. CONFIRMED-SOURCE (`S/XiaomiSppPacketV2.java:412-436`) + CONFIRMED-TEST (`FramingTest`: header `a5a50305` / `1f00b26f` for a known payload, CRC `0x6FB2`). |
 | Authentication | Handshake (A6) is sent with opcode `OPCODE_SEND_PLAINTEXT` 1. Afterwards, protobuf and activity channels use `OPCODE_SEND_ENCRYPTED` 2: AES-CTR with IV = key, no authentication tag (A6.4). CONFIRMED-SOURCE (`S/XiaomiAuthService.java:368-394`) + CONFIRMED-TEST (`CryptoKnownAnswerTest` "aes ctr with key as iv matches"). |
-| Response | The receiver ACKs every DATA packet with an ACK packet carrying the same sequence number and an empty payload. GB acks *after* handling the packet; WearBridge acks *before*. Received ACKs are only logged: GB never retransmits. A packet whose CRC is wrong is skipped without an ACK. CONFIRMED-SOURCE (`S/XiaomiSppProtocolV2.java:95-125`) + CONFIRMED-TEST (corrupt-packet skip). |
+| Response | The receiver ACKs every DATA packet with an ACK packet carrying the same sequence number and an empty payload. GB acks *after* handling the packet, even when handling throws; WearBridge does the same since 2026-12-14 (it acked *before* handling until then). Received ACKs are only logged: GB never retransmits. A packet whose CRC is wrong is skipped without an ACK. CONFIRMED-SOURCE (`S/XiaomiSppProtocolV2.java:95-125`) + CONFIRMED-TEST (corrupt-packet skip). |
 | Timeout | The session config advertises `SEND_TIMEOUT` 10000 ms, but GB does not enforce it. GB has no session-reply timeout; WearBridge waits `sessionTimeoutMs = 5_000` (WearBridge choice). Command replies: GB none, WearBridge 10000 ms. CONFIRMED-SOURCE + CONFIRMED-TEST (`unresponsive device times out`). |
 | Reliability | Framing CONFIRMED-SOURCE + CONFIRMED-TEST. Window and retransmission semantics UNKNOWN (GB has "TODO NACK" and does not implement them). |
 
@@ -325,10 +325,10 @@ simulator test exercises that command.
 | 8 | 45 | P→W | none (start realtime stats) | periodic (8,47) | CONFIRMED-SOURCE (`PROTO:468` comment "8,45 enable \| 8, 46 disable \| 8, 47 periodic"); WB, CONFIRMED-TEST |
 | 8 | 46 | P→W | none (stop) | – | CONFIRMED-SOURCE; WB |
 | 8 | 47 | W→P | `health.realTimeStats(39){steps(1), calories(2), unknown3(3), heartRate(4), unknown5(5), standingHours(6)}` | – | CONFIRMED-SOURCE; WB (HR accepted in 25..250; steps as today's total), CONFIRMED-TEST |
-| 8 | 1 | P→W | `CMD_ACTIVITY_FETCH_TODAY`: `health.activitySyncRequestToday(5){unknown1(1) = 0}` (GB comment: "official app sends 0, but sometimes 1?") | (8,1) with `health.activityRequestFileIds(2)` = n × 7-byte file ids | CONFIRMED-SOURCE (`:72, 787-799, 134-136`); not in WB (A8.4a) |
-| 8 | 2 | P→W | `CMD_ACTIVITY_FETCH_PAST`: none. GB sends it after handling the (8,1) reply. | (8,2) with `activityRequestFileIds(2)` | CONFIRMED-SOURCE (`:73, 801-810, 860-863`); not in WB |
-| 8 | 3 | P→W | `CMD_ACTIVITY_FETCH_REQUEST`: `health.activityRequestFileIds(2)` = one 7-byte file id | the file, on the **activity channel** (not as a protobuf reply) | CONFIRMED-SOURCE (`:74, 812-823`); not in WB |
-| 8 | 5 | P→W | `CMD_ACTIVITY_FETCH_ACK`: `health.activitySyncAckFileIds(3)` = the 7-byte file id. The watch may then delete the file. | none handled | CONFIRMED-SOURCE (`:75, 825-836`); effect on the watch INFERRED from the GB pref name `keepActivityDataOnDevice`; not in WB |
+| 8 | 1 | P→W | `CMD_ACTIVITY_FETCH_TODAY`: `health.activitySyncRequestToday(5){unknown1(1) = 0}` (GB comment: "official app sends 0, but sometimes 1?") | (8,1) with `health.activityRequestFileIds(2)` = n × 7-byte file ids | CONFIRMED-SOURCE (`:72, 787-799, 134-136`); WB, CONFIRMED-TEST (simulator, A8.4a) |
+| 8 | 2 | P→W | `CMD_ACTIVITY_FETCH_PAST`: none. GB sends it after handling the (8,1) reply. | (8,2) with `activityRequestFileIds(2)` | CONFIRMED-SOURCE (`:73, 801-810, 860-863`); WB, CONFIRMED-TEST (simulator) |
+| 8 | 3 | P→W | `CMD_ACTIVITY_FETCH_REQUEST`: `health.activityRequestFileIds(2)` = one 7-byte file id | the file, on the **activity channel** (not as a protobuf reply) | CONFIRMED-SOURCE (`:74, 812-823`); WB, CONFIRMED-TEST (simulator) |
+| 8 | 5 | P→W | `CMD_ACTIVITY_FETCH_ACK`: `health.activitySyncAckFileIds(3)` = the 7-byte file id. The watch may then delete the file. | none handled | CONFIRMED-SOURCE (`:75, 825-836`); effect on the watch INFERRED from the GB pref name `keepActivityDataOnDevice`; WB, CONFIRMED-TEST (simulator) |
 | 8 | 0, 8–15, 21/22, 26, 30, 35/36, 42/43, 48 | both | user info, SpO2/HR/standing/stress/goal configs, workout status/open/location | various | CONFIRMED-SOURCE (constants); not in WB |
 
 **Source conflict.** The `PROTO:439` comment on `activityRequestFileIds` says "8, 2 get today | 8, 3
@@ -336,7 +336,12 @@ get past". The code uses 1 for today, 2 for past and 3 for a file request
 (`XiaomiHealthService.java:72-75`). This document follows the code. Which numbering the watch
 really uses is UNKNOWN until a capture exists.
 
-### A8.4a Activity and sleep sync (GB flow; not implemented in WearBridge)
+### A8.4a Activity and sleep sync (GB flow; implemented in WearBridge for two file types)
+
+*Superseded heading (kept for history): "GB flow; not implemented in WearBridge", true until
+2026-12-14.* WearBridge now follows this flow in `device/xiaomi/.../activity/XiaomiActivityFetcher.kt`
+and imports two file types: daily details (versions 1–4) and sleep stages (version 2). It is
+tested only against the simulator. Its deliberate differences from GB are listed after the table.
 
 Daily steps and HR, sleep, sleep stages, manual samples and workouts are not protobuf fields. They
 are binary **activity files** that the watch keeps and the phone fetches one at a time. Paths in
@@ -360,6 +365,16 @@ Record layouts per parser (daily details, summary, sleep, sleep stages, manual s
 partly UNKNOWN. GB notes say several field meanings are guesses, and its parsers strip the
 trailing CRC inconsistently. Whether a watch resends un-acked files on the next sync: UNKNOWN.
 
+**WearBridge differences** (none changes the order of messages on the wire):
+
+| Step | GB | WearBridge | Why |
+|---|---|---|---|
+| 2 | Starts fetching today's files and sends (8,2) after its first (8,3) | Waits for the (8,2) answer, then fetches in GB's priority order | One list, one order; the fetch order is the same |
+| 2 | Duplicate check relies on `equals`, which `XiaomiActivityFileId` does not override, so only identical objects are dropped | De-duplicates by value | GB's comment "#4305 - ensure unique files" states the intent |
+| 2 | No timeout on the id lists | Fails the sync if (8,1) gets no answer within the request timeout; goes on with today's ids if (8,2) gets none | A silent watch must not hang the sync |
+| 8 | Acks before parsing | Parses and stores, then acks. A file the phone fails to store is not acked, so the watch keeps it | No data loss if storage fails. Files without a parser are still acked, as in GB |
+| 9 | Seven parsers | Two: daily details v1–4, sleep stages v2 | Reliability over coverage; the rest is listed in KNOWN_LIMITATIONS F1 |
+
 ### A8.5 Schedule / alarms (type 17), `S/services/XiaomiScheduleService.java:58-71`
 
 | Type | Subtype | Direction | Payload | Response | Status |
@@ -379,7 +394,7 @@ GB disables alarms for the Redmi Smart Band Pro because the watch "Crashes when 
 |---|---|---|---|---|---|
 | 18 | 0 | W→P | none (watch asks for the current state) | phone sends (18,1) | CONFIRMED-SOURCE; WB |
 | 18 | 1 | P→W | `music.musicInfo(1){state(1) 0 not playing / 1 playing / 2 paused, volume(2), track(4), artist(5), position(6), duration(7)}` | none | CONFIRMED-SOURCE; WB, CONFIRMED-TEST |
-| 18 | 2 | W→P | `music.mediaKey(2){key(1) 0 play / 1 pause / 3 prev / 4 next / 5 vol, volume(2)}`. Proto comment: "100 vol+, 0 vol-". | phone resends (18,1) | CONFIRMED-SOURCE; WB, CONFIRMED-TEST. GB decides up or down by comparing `volume` with the current phone volume; WearBridge treats ≥ 50 as up (WearBridge heuristic, INFERRED). |
+| 18 | 2 | W→P | `music.mediaKey(2){key(1) 0 play / 1 pause / 3 prev / 4 next / 5 vol, volume(2)}`. Proto comment: "100 vol+, 0 vol-". | phone resends (18,1) | CONFIRMED-SOURCE; WB, CONFIRMED-TEST. GB decides up or down by comparing `volume` with the current phone volume (`XiaomiMusicService.java:88-97`, rounding as `MediaManager.getPhoneVolume`); WearBridge does the same since 2026-12-14. *Superseded:* until then WearBridge treated ≥ 50 as up (an INFERRED heuristic, audit M6). |
 
 ### A8.7 Not implemented in WearBridge (GB only)
 

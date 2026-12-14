@@ -26,13 +26,59 @@ Versions follow semantic versioning once the first release is tagged.
   health charts, per-app notification forwarding, privacy dashboard, protocol log viewer,
   connected-device foreground service, opt-in reconnect after reboot, find-my-phone alert,
   media controls, in-app demo watch.
-- **Tests:** 44 JVM tests (protocol, crypto known-answer vectors, framing, end-to-end against
-  the simulator), 19 app tests (notification rules, auth keys, DeviceManager), 4 Robolectric
-  storage tests (not yet run).
+- **Activity and sleep sync (Xiaomi SPP, simulator-tested):** manual "Sync activity" on the
+  device screen fetches the watch's activity files ((8,1)/(8,2) lists, (8,3) per file, activity
+  channel, CRC-32, (8,5) ack) and imports per-minute steps and heart rate (daily details v1–4) and
+  sleep stages (v2). Each file is stored before it is acknowledged. The Health screen shows sleep
+  nights by stage.
+- **Simulator:** activity files, bad-CRC and stalled-file faults, and robustness hooks (raw
+  commands, raw bytes, failing read stream).
+- **Settings:** "Show what's playing on the wearable" (off by default); track and artist are only
+  sent when it is on.
+- **Tests:** 80 JVM tests (protocol, crypto known-answer vectors, framing, end-to-end, activity
+  sync and robustness against the simulator), 33 app tests (notification rules, auth keys,
+  DeviceManager, activity rows, sleep nights), 4 Robolectric storage tests (not yet run).
 - **CI:** GitHub Actions workflow for JVM tests, Android unit tests, lint, APK builds and an
   INTERNET-permission guard.
 - **Docs:** architecture with ADRs, permission audit, security audit, protocol specification,
   device compatibility, testing report, known limitations, release guide.
+
+### Changed
+- Music volume key: the watch's requested volume is compared with the phone's media volume to
+  step up or down, as Gadgetbridge does (was: requested volume ≥ 50 meant up).
+- SPP v2 data packets are acknowledged after they are handled, as in Gadgetbridge (was: before).
+- Saved devices are connected when the user opens the app, at boot when "Reconnect after restart"
+  is on, or when Android restarts the connection service; not on every process start.
+- Turning a device's auto-connect off stops a running reconnect loop; a dropped link is then not
+  retried.
+- Daily step totals take the highest device count per day instead of the sum; demo-watch rows
+  count only on days without real data.
+- Export pages by primary key; import is streamed into one transaction with value-range checks,
+  a format marker that must come first, and size and row caps.
+- The region sent during Xiaomi authentication is the upper-cased language code, as in
+  Gadgetbridge.
+- Data retention is applied daily, not only at start-up. "Delete all data" cannot be cut short by
+  leaving the screen.
+
+### Fixed
+- A malformed message from the watch, or a failed acknowledgement write, could crash the app
+  (audit H1).
+- Bluetooth Classic link close in a cancelled coroutine leaked the socket (H2). `core/security`
+  referenced a deleted Gradle script, breaking every Android build and the INTERNET guard (H3).
+- Pairing could race with the device list (M1). Same-key requests failed instead of waiting (M5).
+  Oversized commands were framed with a truncated length (M4). Protobuf length overflow threw the
+  wrong exception (M7).
+- Keys from failed first pairings were left behind (L2); the auth key copy was not zeroed on
+  failure (L3); channel close could race with a send (L4); `disconnect()` ran without the
+  structure lock (L6); removed devices were not disposed (L7); Home's "today" never rolled over
+  (L12); the find-phone player leaked when it could not be prepared (L13); the dispatcher could
+  miss the first frames (L15); a late GATT callback could complete the next operation (L16);
+  Keystore key creation was not synchronised (L17).
+- See SECURITY_AUDIT.md §5 for the full list and commits.
+
+### Security
+- The "Replace authentication key" field hides the key and uses a password keyboard (L1).
+- Exports warn that they are plain JSON containing health data and MAC addresses (I5).
 
 ### Not yet verified
 - Android build with AGP (see KNOWN_LIMITATIONS L2) and any physical hardware (L1).

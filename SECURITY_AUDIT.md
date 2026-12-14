@@ -25,7 +25,7 @@ and their resolution. Gadgetbridge's own security analysis, used as input, is in
 | Physical access to an unlocked phone with root | Out of scope. The Keystore protects keys at rest, but an attacker with root on an unlocked phone can use the app's identity. |
 | Over-the-air attacker near the user | Depends on the device protocol (see §4). WearBridge uses Bluetooth Classic secure RFCOMM (bonded) and the device's application-level encryption. |
 | Malicious import file | Import validates the format and version marker. Rows are inserted with typed parsing. See the audit findings for resource bounds. |
-| Malicious or malfunctioning wearable sending crafted packets | Bounded deframers, CRC checks, protobuf parser that rejects truncated input, timeouts on every request. See the audit findings. |
+| Malicious or malfunctioning wearable sending crafted packets | Bounded deframers, CRC checks, protobuf parser that rejects truncated and overflowing input, timeouts on every request. Each packet and command is handled in isolation: a malformed one is dropped and logged without content, never crashing the app (H1, fuzzed in `XiaomiRobustnessTest`). |
 
 ## 3. Implemented controls
 
@@ -68,40 +68,40 @@ no change).
 
 | ID | Finding | Status |
 |---|---|---|
-| H1 | Device coroutines have no exception boundary: a malformed frame, or a write failing while sending an ack, can crash the app | Open: next, after the activity-sync change to the driver lands |
+| H1 | Device coroutines have no exception boundary: a malformed frame, or a write failing while sending an ack, can crash the app | **Fixed** (`3275075`): each packet and each command is handled in isolation and dropped if malformed; a failing read stream becomes a link loss; device and app scopes have a `CoroutineExceptionHandler`. `XiaomiRobustnessTest` sends truncated, overflowing and 800 random commands over SPP v1 and v2 |
 | H2 | `AndroidRfcommLink.close()` threw in cancelled coroutines, leaking the socket and reader thread and leaving the link in DISCONNECTING | **Fixed** (`0e6f4b1`) |
 | H3 | `core/security` applied a deleted Gradle script and had no `compileSdk`, so every Android build, and with it the CI INTERNET guard, failed | **Fixed** (`0e6f4b1`) |
-| M1 | Race between `pair()` and the device-list observer can remove a device mid-pairing and leave two loops | Open |
+| M1 | Race between `pair()` and the device-list observer can remove a device mid-pairing and leave two loops | **Fixed** (`27bf153`): addresses being paired are excluded from removal, and only the still-managed instance gets a loop |
 | M2 | Import read the whole file into memory with no bounds or validation; `runCatching` swallowed OutOfMemoryError | **Fixed** (`0e6f4b1`): streamed in one transaction, format marker first, value ranges, size and row caps |
-| M3 | Devices reconnect when the process starts (for example when the system binds the notification listener after boot) even with "Reconnect after restart" off | Open |
-| M4 | Frame length fields silently truncated to 16 bits; oversized commands desynchronise framing | Open |
+| M3 | Devices reconnect when the process starts (for example when the system binds the notification listener after boot) even with "Reconnect after restart" off | **Fixed** (`3275075`): `DeviceManager.start()` only loads devices; `connectSaved()` connects them, called from `MainActivity`, `BootReceiver` (enabled only with the setting on) and a sticky restart of the connection service. Tests added |
+| M4 | Frame length fields silently truncated to 16 bits; oversized commands desynchronise framing | **Fixed** (`3275075`): `ByteWriter.u16le/u16be` reject out-of-range values and the channel refuses a command that does not fit one frame (`ProtocolError`, session stays usable; tested). Notification text is not capped: GB does not cap it either, so no watch-side limit is known (KNOWN_LIMITATIONS) |
 | M5 | Two concurrent requests with the same command key failed with `IllegalStateException` | **Fixed** (`0e6f4b1`): same-key requests are serialised; regression test added |
-| M6 | Music volume button mapped with an invented rule (`>= 50` = up); GB compares with the current volume | Open |
+| M6 | Music volume button mapped with an invented rule (`>= 50` = up); GB compares with the current volume | **Fixed** (`3275075`): new `DeviceEvent.MusicVolume(requested)`; the phone steps up when the request is above its current volume, else down, with GB's rounding (`XiaomiMusicService.java:88-97`, `MediaManager.getPhoneVolume`) |
 | M7 | Protobuf length check could overflow and throw the wrong exception type | **Fixed** (`0e6f4b1`); regression test added |
 
 ### Low
 
 | ID | Finding | Status |
 |---|---|---|
-| L1 | "Replace key" dialog shows the key in clear with autocorrect on | Open |
+| L1 | "Replace key" dialog shows the key in clear with autocorrect on | **Fixed** (`3275075`): hidden by default, password keyboard, no autocorrect |
 | L2 | Keys from failed first-time pairings were never deleted | **Fixed** (`0e6f4b1`) |
-| L3 | Plaintext key copy is zeroed only on the success path | Open |
-| L4 | `close()` can destroy session keys while a send is encrypting (PLAUSIBLE) | Open |
-| L5 | Turning auto-connect off does not stop a running reconnect loop | Open |
-| L6 | `disconnect()` changes the loop without the structure lock | Open |
-| L7 | Removed devices are not disposed (their own scope lives on) | Open |
+| L3 | Plaintext key copy is zeroed only on the success path | **Fixed** (`3275075`): zeroed in `finally` |
+| L4 | `close()` can destroy session keys while a send is encrypting (PLAUSIBLE) | **Fixed** (`3275075`): keys destroyed under the write lock after the link is closed; sends after close fail with "not connected" |
+| L5 | Turning auto-connect off does not stop a running reconnect loop | **Fixed** (`3275075`): a retrying loop is stopped; a connected device stays connected but is not reconnected after a drop. Tests added |
+| L6 | `disconnect()` changes the loop without the structure lock | **Fixed** (`3275075`) |
+| L7 | Removed devices are not disposed (their own scope lives on) | **Fixed** (`3275075`): `WearableDevice.dispose()` is called on removal |
 | L8 | Retention pruning runs only at start-up and on change | **Fixed**: runs daily |
 | L9 | "Delete all data" can be cancelled partway when leaving the screen | **Fixed**: runs under `NonCancellable` |
 | L10 | Track and artist were sent to the watch with no setting | **Fixed** (`0e6f4b1`): new setting, off by default |
-| L11 | "Steps today" adds the demo watch's steps to real ones | Open |
+| L11 | "Steps today" adds the demo watch's steps to real ones | **Fixed** (`3275075`): the highest count per day is used, not the sum; demo rows count only on days without real data. Query checked with SQLite; Room test updated (runs in CI only) |
 | L12 | Home's "today" is computed once per ViewModel | **Fixed**: re-emitted after each midnight |
 | L13 | MediaPlayer leaked when the find-phone sound cannot be prepared | **Fixed** (`0e6f4b1`) |
 | L14 | Region sent during auth differs from GB (country vs upper-cased language) | **Fixed**: now matches GB (`XiaomiAuthService.java:226-227`, which GB itself marks TODO) |
-| L15 | Dispatcher subscription could miss the first inbound frames (PLAUSIBLE) | Open |
+| L15 | Dispatcher subscription could miss the first inbound frames (PLAUSIBLE) | **Fixed** (`3275075`): launched `UNDISPATCHED` before `open()` |
 | L16 | A late GATT callback could complete the next operation of the same kind | **Fixed** (`0e6f4b1`): a timeout now drops the connection |
 | L17 | Keystore key creation not synchronised | **Fixed** (`0e6f4b1`) |
 | L18 | Any decrypt failure is reported as "no key" | Accepted: a transient Keystore error asks the user to re-enter the key, which is safe; no secret is exposed |
-| L19 | Export pages with LIMIT/OFFSET outside a transaction; ties can shift pages | Open |
+| L19 | Export pages with LIMIT/OFFSET outside a transaction; ties can shift pages | **Fixed** (`3275075`): keyset paging on the primary key, which uses its index (checked with SQLite `EXPLAIN QUERY PLAN`); rows added during an export may or may not be included, but none is written twice or skipped |
 | L20 | Room schema not committed although `exportSchema = true` | Open: generated by the first AGP build, then committed (release checklist) |
 
 ### Info
@@ -130,7 +130,9 @@ Corrections to claims made earlier in this document:
 
 * Run Android lint security checks in CI (`lintDebug` is in the workflow) and review the
   results.
-* Fuzz the deframers and protobuf parser with random input. This is a property-based test to add
-  to the JVM suite.
+* ~~Fuzz the deframers and protobuf parser with random input.~~ Done for decrypted commands
+  (`XiaomiRobustnessTest`, 800 random inputs over SPP v1 and v2, plus garbage between frames).
+  Still to do: random bytes into the deframers themselves (frames with valid CRC but random
+  headers), and activity-file parsers with random content.
 * Check the merged manifest of the first CI build for components or permissions that libraries
   add.

@@ -20,7 +20,11 @@ Xiaomi SPP (Bluetooth Classic) models: Smart Band 9 / 9 Pro / 8 Pro, Redmi Watch
 
 pairing with your device key · device info and battery · time sync · notification forwarding
 with per-app control and dismissal · incoming call alerts · alarms · realtime heart rate and
-steps · music control · find band · find phone
+steps · music control · find band · find phone · activity history (per-minute steps and heart
+rate) and sleep stages, synced when you tap "Sync activity"
+
+Not yet: workouts, SpO2 and stress history, weather, BLE-only Xiaomi models and other brands
+([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)).
 
 Smart Band 10, 11 and 11 Pro are listed as **experimental (inferred)**. An in-app **demo watch**
 lets you try every screen without hardware.

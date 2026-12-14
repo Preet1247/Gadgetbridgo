@@ -69,13 +69,14 @@ interface WearableDevice {
     val capabilities: StateFlow<Set<Capability>>
     suspend fun connect()                      // Ready, or throws DeviceException(ConnectionError)
     suspend fun disconnect()
+    suspend fun dispose()                      // disconnect and release for good (default: disconnect)
     fun <T : DeviceFeature> feature(type: KClass<T>): T?
 }
 ```
 
 Optional functions are **capability interfaces** (`DeviceFeature`): `TimeSyncFeature`,
 `NotificationFeature`, `CallFeature`, `AlarmFeature`, `MusicFeature`, `FindDeviceFeature`,
-`FindPhoneFeature`, `RealtimeHeartRateFeature` and others. The UI and services ask
+`FindPhoneFeature`, `RealtimeHeartRateFeature`, `ActivitySyncFeature` and others. The UI and services ask
 `device.feature<AlarmFeature>()` and show a feature only when it is non-null. No device has to
 implement methods it cannot support, and nothing pretends to work.
 
@@ -126,7 +127,14 @@ DeviceManager (app)  ── one connection loop per device ──►  WearableDe
   retry cannot fix (missing key, auth failure, missing permission, unsupported), and never runs
   two loops for one device (a mutex guards the device map).
 * **Link loss.** `XiaomiDevice` watches the channel's link state after `Ready`. A drop becomes
-  `Failed(LinkLost)`, which the manager's loop turns into a backoff retry.
+  `Failed(LinkLost)`, which the manager's loop turns into a backoff retry. A read stream that
+  fails with an error closes the link, so it ends the same way.
+* **Fault isolation.** Input from a wearable is untrusted. The channel handles each packet, and
+  the device each command, inside its own `try/catch`: a malformed one is logged (class name
+  only) and dropped, and a waiting request still receives the reply so its own parser reports a
+  protocol error. The device and app scopes carry a `CoroutineExceptionHandler` as a last line of
+  defence, so an escaped exception fails the connection instead of killing the process. Frame
+  length fields are checked: a command that does not fit one frame is refused.
 * **Protocol log.** Drivers emit `ProtocolEvent`s to a bounded in-memory ring buffer
   (`ProtocolLogBuffer`, 2,000 events) that the debug screen shows. Events carry direction, sizes,
   command ids and timing. Only payloads tagged `Sensitivity.PUBLIC` are kept: secret and
@@ -147,7 +155,8 @@ DeviceManager (app)  ── one connection loop per device ──►  WearableDe
 | Alarms | device screen | `AlarmFeature` read/write/delete on the device | none (the device is the source of truth) | alarm editor |
 | Heart rate / steps | watch realtime push | `DeviceEvent` → `DeviceStore.recordHeartRate` / `recordDailySteps` (keeps the max for the day) | `heart_rate`, `daily_steps` | Home, Health charts |
 | Find phone | watch event | `PhoneIntegration` → `FindPhoneAlert` (alarm-stream sound + notification) → stop is reported back with `FindPhoneFeature.findPhoneStopped` | none | dialog + notification |
-| Music | watch button / media session changes | `MediaBridge` (needs notification-listener access) | none | — |
+| Music | watch button / media session changes | `MediaBridge` (needs notification-listener access). The volume key carries the volume the watch asks for; the phone steps once towards it, as GB does | none | — |
+| Activity and sleep history | "Sync activity" on the device screen | `DeviceManager.startActivitySync` → `ActivitySyncFeature.syncActivity` → `XiaomiActivityFetcher`: (8,1)/(8,2) id lists, (8,3) per file, parts on the activity channel, CRC-32, parse → `DeviceStore.saveActivity` in one transaction → then (8,5) ack | `activity_samples`, `heart_rate`, `daily_steps` (day total = max of stored minutes and live total), `sleep_spans` (a night replaces earlier reports of the same night) | progress and result on the device screen; Health charts and sleep nights |
 
 ## 5. Persistence
 
@@ -173,8 +182,12 @@ DeviceManager (app)  ── one connection loop per device ──►  WearableDe
   never starts it.
 * `BootReceiver` is **disabled** in the manifest. It is enabled through `PackageManager` only when
   the user turns on "Reconnect after restart".
-* No WorkManager jobs, alarms or periodic wake-ups exist yet. Activity sync, when implemented,
-  will run on connect and on user request (ADR-009).
+* No WorkManager jobs, alarms or periodic wake-ups exist yet. Activity sync runs only when the
+  user starts it (ADR-009).
+* Saved devices are connected only when the start is user-initiated (ADR-011):
+  `DeviceManager.start()` loads them and `connectSaved()` connects them. `connectSaved()` is
+  called from `MainActivity`, from `BootReceiver` and when Android restarts the sticky connection
+  service.
 
 ## 7. UI
 
@@ -192,8 +205,9 @@ DeviceManager (app)  ── one connection loop per device ──►  WearableDe
 ## 8. Testing seams
 
 * `SimulatedXiaomiWatch` implements `StreamLink` and speaks the device side of the protocol (auth,
-  SPP v1/v2, encryption, battery, info, alarms, notifications, music, find, realtime HR), so the
-  real driver runs end to end in unit tests and in the demo.
+  SPP v1/v2, encryption, battery, info, alarms, notifications, music, find, realtime HR, activity
+  files), so the real driver runs end to end in unit tests and in the demo. Its robustness hooks
+  (`sendRawCommand`, `sendRawBytes`, `failIncoming`) feed malformed input to the driver.
 * `DeviceStore` abstracts Room for `DeviceManager`, so the connection loop is tested on the JVM
   (`app/src/test/.../DeviceManagerTest.kt`).
 * Crypto has known-answer vectors generated independently (`docs/research/vectors/gen.py`).
@@ -275,3 +289,26 @@ as UUIDs, command numbers and session-config bytes are facts taken from it. Lice
 avoids any question about derived work. The code is written independently, and protocol
 constants cite their Gadgetbridge source location in comments and in
 [BLUETOOTH_PROTOCOLS.md](BLUETOOTH_PROTOCOLS.md).
+
+### ADR-011 Saved devices connect only on a user-initiated start
+**Decision:** loading saved devices and connecting them are separate steps.
+`DeviceManager.start()` runs on every process start and only loads them. `connectSaved()`
+connects those with auto-connect on. It is called when the user opens the app, at boot only when
+"Reconnect after restart" is on, and when Android restarts the sticky connection service. Only the
+first call in a process does anything.
+**Why:** Android starts the process for reasons the user did not choose, such as binding the
+notification listener after boot. Reconnecting then would ignore the "Reconnect after restart"
+setting (off by default), and on Android 12+ the foreground service could not even start from the
+background (audit M3). The one-shot rule keeps a device the user disconnected from being
+reconnected when the activity is recreated.
+
+### ADR-012 Store activity files before acknowledging them
+**Decision:** for activity sync, WearBridge parses and stores a file and only then sends the (8,5)
+acknowledgement. Gadgetbridge acknowledges before parsing. Files without a parser are still
+acknowledged, as in Gadgetbridge.
+**Why:** the acknowledgement lets the watch delete the file. Storing first means a storage failure
+leaves the data on the watch for the next sync. The messages on the wire keep Gadgetbridge's
+order (ack, then the next request); only the delay before the ack differs. Whether any watch
+cares about that delay is UNKNOWN until a hardware test. Acknowledging
+unparsed files keeps Gadgetbridge's behaviour until a hardware test shows what the watch does with
+files that are never acknowledged (KNOWN_LIMITATIONS F1).
