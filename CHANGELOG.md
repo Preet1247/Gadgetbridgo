@@ -8,6 +8,9 @@ Versions follow semantic versioning once the first release is tagged.
 ### Added
 - **Research:** Gadgetbridge 0.83.0 architecture map, device matrix, permission and security
   audit, Xiaomi protocol notes, Amazfit/Huawei/Garmin protocol notes (`docs/research/`).
+- **Zepp OS protocol core (`device/zeppos`, no driver yet):** the Huami 2021 chunked transport
+  with its encryption, B-163 elliptic-curve key exchange (own implementation, checked against
+  OpenSSL), and the authentication messages. Not usable with a watch yet.
 - **Core (JVM):** domain model with capability-based device abstraction and support levels;
   transport interfaces for GATT and RFCOMM; serial operation queue with timeouts and stale-callback
   protection; request correlation; reconnect backoff with jitter; CRC utilities; protobuf

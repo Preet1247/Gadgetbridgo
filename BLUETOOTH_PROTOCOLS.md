@@ -447,8 +447,8 @@ All are from `PROTO` (CONFIRMED-SOURCE). WearBridge encodes them by hand (ADR-00
 # Part B. Other families (not implemented in WearBridge)
 
 These summaries come from [OTHER_PROTOCOLS.md](docs/research/OTHER_PROTOCOLS.md). They are
-CONFIRMED-SOURCE only where stated. WearBridge has **no driver, no simulator and no tests** for
-any of them, so nothing here is CONFIRMED-TEST.
+CONFIRMED-SOURCE only where stated. WearBridge has **no driver and no simulator** for any of them.
+The one exception to "no tests" is the Zepp OS protocol core (B1.1).
 
 ## B1. Huami / Amazfit / Zepp OS
 
@@ -464,7 +464,30 @@ any of them, so nothing here is CONFIRMED-TEST.
 | Authentication | User-supplied 16-byte key (`BONDING_STYLE_REQUIRE_KEY` on most models). Legacy: write `AUTH_SEND_KEY 0x01`, `AUTH_REQUEST_RANDOM_AUTH_NUMBER 0x02`, then `AUTH_SEND_ENCRYPTED_AUTH_NUMBER 0x03` with the random number encrypted by AES/ECB (`InitOperation.java:176`); result `AUTH_RESPONSE 0x10` + `AUTH_SUCCESS 0x01` / `AUTH_FAIL 0x04`. 2021: ECDH on the B-163 curve (`ECDH_B163`), then AES-ECB proofs, giving a session key. CONFIRMED-SOURCE. |
 | Response | 2021 chunks may request an ACK; GB sends ACKs but does not wait for them. CONFIRMED-SOURCE. |
 | Timeout | GB generic BLE queue; no protocol-level timeout found. INFERRED. |
-| Reliability | CONFIRMED-SOURCE for the constants above; payload layouts largely UNKNOWN. Nothing tested. |
+| Reliability | CONFIRMED-SOURCE for the constants above; payload layouts largely UNKNOWN. The 2021 transport and authentication are implemented and tested in WearBridge (B1.1); nothing is tested on a device. |
+
+### B1.1 Zepp OS protocol core in WearBridge (`device/zeppos`, 2026-12-14)
+
+What the tests show, and what they do not:
+
+| Part | Evidence | Label |
+|---|---|---|
+| Curve: NIST B-163 (`sect163r2`), coordinates as 24-byte little-endian values, public key x ‖ y | GB's helper holds B-163's polynomial, `b`, base point and order (`J/util/ECDH_B163.java:54-58`). OpenSSL accepts the device key in GB's test routine (`J/service/devices/huami/operations/init/InitOperation2021.java:77`) as a `sect163r2` point. A wrong curve or byte order would almost certainly fail that check. | CONFIRMED-SOURCE + CONFIRMED-TEST |
+| WearBridge's ECDH arithmetic | Public keys and shared secrets equal OpenSSL's for 5 key pairs, including GB's device key (`B163Test`). Invalid peer keys are refused: off-curve, 163 bits or more, order 2, wrong size. | CONFIRMED-TEST |
+| Auth messages, session key, first sequence number, proof | Byte-equal to vectors that Python computes from the layout in OTHER_PROTOCOLS.md §2.4 (`ZeppOsAuthTest`). This shows WearBridge follows the documented layout; that a watch accepts it is UNKNOWN. | CONFIRMED-SOURCE (layout), CONFIRMED-TEST (implementation) |
+| Chunk layout, flags, ack, encryption (key XOR handle, sequence, CRC-32, padding) | Byte-equal to vectors that Python computes from §2.5 (`Chunked2021Test`). Round trips over 300 sizes, MTUs and handles. | CONFIRMED-SOURCE (layout), CONFIRMED-TEST (implementation) |
+| Whether watches fill in the sequence number and CRC of their own encrypted messages | GB never reads them. WearBridge reports a mismatch but does not refuse the message. | UNKNOWN |
+
+Deliberate differences from GB's decoder. Each one only turns damaged input into a dropped
+message instead of a corrupted one, or a stall:
+* A first chunk with a new handle replaces an unfinished message. In GB, one lost last chunk makes
+  the decoder ignore every later message until that handle comes round again
+  (`J/service/devices/huami/Huami2021ChunkedDecoder.java:83-86`).
+* Chunk counts must follow each other (GB does not check them).
+* The received size must equal the declared size, and declared sizes are capped at 1 MiB.
+
+Not done: GATT service discovery and characteristic setup, MTU handling, the connection sequence,
+any Zepp OS service (notifications, alarms and so on), a simulator, and a driver.
 
 ## B2. Huawei / Honor
 

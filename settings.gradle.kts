@@ -23,6 +23,7 @@ rootProject.name = "WearBridge"
 include(":core:model")
 include(":core:protocol")
 include(":device:xiaomi")
+include(":device:zeppos")
 include(":testing:simulator")
 
 // Android modules: require the Android SDK and Google Maven.

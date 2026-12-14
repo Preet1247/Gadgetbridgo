@@ -25,5 +25,5 @@ buildscript {
 tasks.register("jvmTests") {
     group = "verification"
     description = "Runs unit tests of all pure-Kotlin modules."
-    dependsOn(":core:model:test", ":core:protocol:test", ":device:xiaomi:test", ":testing:simulator:test")
+    dependsOn(":core:model:test", ":core:protocol:test", ":device:xiaomi:test", ":device:zeppos:test", ":testing:simulator:test")
 }

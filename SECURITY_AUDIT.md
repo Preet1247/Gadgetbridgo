@@ -46,8 +46,8 @@ and their resolution. Gadgetbridge's own security analysis, used as input, is in
 
 ## 4. Protocol-level observations (device protocol, not WearBridge code)
 
-These are properties of the Xiaomi protocol as Gadgetbridge implements it. WearBridge must speak
-the protocol the device expects, so it cannot fix them. They are recorded so that users and
+These are properties of the Xiaomi and Zepp OS protocols as Gadgetbridge implements them.
+WearBridge must speak the protocol the device expects, so it cannot fix them. They are recorded so that users and
 reviewers understand the residual risk.
 
 | # | Observation | Source | Assessment |
@@ -56,6 +56,8 @@ reviewers understand the residual risk.
 | X2 | One model (Redmi Smart Band Pro) sends invalid CCM tags. GB skips verification for it. | GB `RedmiSmartBandProCoordinator` | WearBridge keeps verification on for all other models (`XiaomiModels.skipMacCheck`). This is tested. |
 | X3 | The auth key is static per device pairing and is the root of trust. | §3.1 | Users must protect it. WearBridge stores it Keystore-encrypted and never transmits it. |
 | X4 | SPP v1 messages from the watch are decrypted with AES-CCM nonce counter 0 every time, so the watch reuses its (key, nonce) pair. | GB `XiaomiSppSupport` (v1 receive path) | Same class of weakness as X1. WearBridge matches GB because the watch dictates it. |
+| X5 | Zepp OS encrypts each message with AES-128-ECB under the session key XOR the message handle. Equal 16-byte blocks within a message give equal ciphertext, and the trailing CRC-32 is not a MAC, so tampering is not detected by the protocol. | GB `Huami2021ChunkedEncoder.java:82-111`; BLUETOOTH_PROTOCOLS B1.1 | Not used by any WearBridge feature yet (protocol core only). Confidentiality and integrity over the air rely mainly on BLE link encryption once the watch is bonded. |
+| X6 | In the Zepp OS key exchange, the session key is 13 bytes of the ECDH result XOR the auth key, plus 3 bytes equal to the auth key's last 3 bytes (the x coordinate has only 21 significant bytes). The exchange is authenticated only by the auth-key proof. | GB `InitOperation2021.java:154-160`; vectors in `docs/research/vectors/zeppos_gen.py` | As with X3, the auth key is the root of trust. WearBridge generates its ECDH key with `SecureRandom`; GB uses `java.util.Random` (REVERSE_ENGINEERING_REPORT §5 #12). |
 
 ## 5. Independent audit (Worker 7), 2026-12-14
 

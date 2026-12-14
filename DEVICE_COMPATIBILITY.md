@@ -144,6 +144,11 @@ feature:
 entries, no driver and no simulator** for them. They are not detected during a scan, so no
 `SupportLevel` applies.
 
+Zepp OS (since 2026-12-14): the module `device/zeppos` holds the protocol core only, meaning the
+"2021" chunked transport with its encryption, the B-163 key exchange and the authentication
+messages. It is tested against independent vectors (OpenSSL and Python), not against a device.
+Nothing in the app uses it yet, so every cell of the row stays ❌.
+
 | Family | GB support (coordinator) | GB transport | Level | Pair | Battery | Info | Time | Notif. | Calls | Alarms | HR RT | Steps | Sleep | Activity | Music | Find dev. | Find ph. | Weather |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Amazfit / Zepp OS (Mi Band 7, Amazfit Balance, GTR/GTS 3+, …) | yes, 21 entries; `huami/zeppos/ZeppOsCoordinator` subclasses, e.g. `MiBand7Coordinator`, `AmazfitBalanceCoordinator` | BLE | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |

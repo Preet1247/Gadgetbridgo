@@ -40,6 +40,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Xiaomi SPP v1/v2 driver: auth, encryption, info, battery, time, notifications, calls, alarms, HR, steps, music, find device/phone, link loss | Known-answer crypto vectors, 7 framing tests, 12 end-to-end simulator tests |
 | Xiaomi activity and sleep history sync (daily details v1–4, sleep stages v2) | 30 driver tests (sync, transfer, parsers, file ids) + 5 DeviceManager tests |
 | Robustness against malformed watch input (audit H1, M4) | 5 tests, including 800 random commands over SPP v1 and v2 |
+| Zepp OS protocol core (`device/zeppos`): chunked transport and encryption, B-163 key exchange, auth messages | 20 tests against OpenSSL and Python vectors; no driver, no device |
 | Parser fuzz tests: every parser that reads watch data, seeded random input | 10 tests, about 40,000 inputs; found and fixed audit L21 (a decades-long night from a corrupt sleep header) |
 | Simulated Xiaomi watch with fault injection and activity files | used by the end-to-end, sync, robustness and DeviceManager tests |
 | Android Bluetooth layer (RFCOMM, GATT queue, scanner, bonding, adapter state) | type-checked |
@@ -67,14 +68,14 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 4. App integration of the Xiaomi BLE transport (scanner matching, bonding, link factory) once the worker's driver side is reviewed.
 5. More activity file types (daily summary, sleep details, manual samples, workouts) and a "keep unparsed files on the watch" setting.
 6. Compose UI tests; battery and performance measurement.
-7. Second device family (Amazfit / Zepp OS).
+7. Zepp OS driver on top of the new protocol core: GATT setup, services (notifications, alarms, battery, time), simulator, end-to-end tests. Starts after the Xiaomi BLE transport, so both use the same simulated GATT link.
 8. Pin CI actions to commit SHAs (I11).
 
 ## Test results
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 90 / 90 passed |
+| JVM (`jvmTests`) | 110 / 110 passed |
 | App unit tests (JVM harness) | 33 / 33 passed |
 | Android type-check | 0 errors |
 | Robolectric storage | not run (needs AGP) |
@@ -104,3 +105,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Second audit fix batch (`3275075`): every high and medium finding is now fixed. JVM 80/80, app 33/33. Push still blocked (403). |
 | 2026-12-14 | Parser fuzz tests added (90 JVM tests); they found and fixed audit L21. Upstream GB 0.87.0 reportedly added Smart Band 10 (secondary evidence only, recorded in DEVICE_COMPATIBILITY). BLE transport started. Push still blocked (403). |
 | 2026-12-14 | Demo heart rate and sleep hidden where real data exists (F10); time index on heart rate. |
+| 2026-12-14 | Zepp OS protocol core added (ADR-013); 110 JVM tests. |

@@ -26,6 +26,9 @@ core/storage/           (Android) Room database, DataStore settings, JSON export
 core/ui/                (Android) Material 3 theme and shared Compose components
 device/xiaomi/          (JVM) Xiaomi protocol driver: SPP v1/v2 framing, auth, AES-CCM/CTR,
                          protobuf messages, XiaomiDevice state machine, model catalogue
+device/zeppos/          (JVM) Zepp OS (Huami 2021) protocol core: chunked transport with its
+                         encryption, B-163 key exchange, authentication messages. No driver
+                         yet, and the app does not depend on it.
 testing/simulator/      (JVM) simulated Xiaomi watch and simulated links for tests and the demo
 ```
 
@@ -319,3 +322,14 @@ order (ack, then the next request); only the delay before the ack differs. Wheth
 cares about that delay is UNKNOWN until a hardware test. Acknowledging
 unparsed files keeps Gadgetbridge's behaviour until a hardware test shows what the watch does with
 files that are never acknowledged (KNOWN_LIMITATIONS F1).
+
+### ADR-013 Zepp OS key exchange implemented in Kotlin
+**Decision:** the B-163 elliptic-curve arithmetic for Zepp OS authentication is written in
+`device/zeppos` (a López–Dahab Montgomery ladder over GF(2^163)), with no crypto library added.
+**Why:** Android's built-in providers (Conscrypt/BoringSSL) have no binary curves, and recent JDKs
+dropped them too. A general crypto library such as Bouncy Castle would be a large dependency for
+one curve. Gadgetbridge also carries its own port. The code follows the published standard and is checked against
+OpenSSL's `sect163r2`, including a device key from Gadgetbridge's sources
+(BLUETOOTH_PROTOCOLS.md B1.1). Its loops and branches do not depend on secret bits, but the JVM
+gives no constant-time guarantee. The keys are ephemeral and used once per connection.
+

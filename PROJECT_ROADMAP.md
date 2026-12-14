@@ -12,7 +12,7 @@ real, and the support level says which.
 | 4 App foundation | Gradle modules, Compose UI, navigation, Bluetooth engine, device abstraction | 🟡 Code complete, **AGP build pending** | CI green: unit tests, lint, debug and release APKs |
 | 5 First device | Xiaomi SPP driver: scan, pair, auth, info, battery, time, notifications, calls, alarms, find, music, realtime HR | 🟡 Simulator-tested | Hardware test on at least one SPP model (Band 9 / 9 Pro / 8 Pro / Redmi Watch 4) recorded in the device matrix |
 | 5b Band 10 / 11 / 11 Pro | Confirm names and protocol | 🔴 Blocked on hardware | Redacted protocol log from a real device |
-| 6 Remaining features | Activity/sleep/workout sync, Xiaomi BLE transport, device settings, weather (via local provider), second device family (Amazfit / Zepp OS) | 🟡 Started: activity (daily details) and sleep-stage sync simulator-tested; the rest not started | Per feature: simulator test, then hardware test |
+| 6 Remaining features | Activity/sleep/workout sync, Xiaomi BLE transport, device settings, weather (via local provider), second device family (Amazfit / Zepp OS) | 🟡 Started: activity (daily details) and sleep-stage sync simulator-tested; Xiaomi BLE transport in progress; Zepp OS protocol core (transport, key exchange, auth) tested against independent vectors; the rest not started | Per feature: simulator test, then hardware test |
 | 7 Security and optimisation | Permission audit, network audit, battery, UI performance, security testing | 🟡 Audits written; all high and medium audit findings fixed; measurements pending | Battery < 2 %/day attributed, no main-thread I/O (StrictMode), audit findings closed |
 | 8 Release | Release APK, install guide, documentation | ⏳ | Signed APK, `docs/RELEASE.md` checklist complete |
 
