@@ -39,10 +39,12 @@ room {
 dependencies {
     api(project(":core:model"))
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.androidx.room.runtime)
+    // api: WearBridgeDatabase extends RoomDatabase and SettingsStore exposes DataStore Preferences,
+    // so callers need these types on their compile classpath (first CI build, 2026-12-14).
+    api(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
-    implementation(libs.androidx.datastore.preferences)
+    api(libs.androidx.datastore.preferences)
 
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.junit4)
