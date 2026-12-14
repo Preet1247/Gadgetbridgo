@@ -10,7 +10,6 @@ enum class AppFeature(val title: String, val optional: Boolean) {
     STATUS_NOTIFICATION("Connection status notification", optional = false),
     NOTIFICATION_FORWARDING("Forward phone notifications", optional = true),
     CALL_ALERTS("Incoming call alerts", optional = true),
-    CALLER_NAMES("Show caller names from contacts", optional = true),
     RECONNECT_ON_BOOT("Reconnect after phone restart", optional = true),
 }
 
@@ -37,8 +36,6 @@ object PermissionPolicy {
     const val POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
     const val FOREGROUND_SERVICE = "android.permission.FOREGROUND_SERVICE"
     const val FOREGROUND_SERVICE_CONNECTED_DEVICE = "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"
-    const val READ_PHONE_STATE = "android.permission.READ_PHONE_STATE"
-    const val READ_CONTACTS = "android.permission.READ_CONTACTS"
     const val RECEIVE_BOOT_COMPLETED = "android.permission.RECEIVE_BOOT_COMPLETED"
     const val NOTIFICATION_LISTENER = "notification_listener_access"
 
@@ -68,12 +65,26 @@ object PermissionPolicy {
             rationale = "Show the connection status notification and find-my-phone alerts."),
         PermissionRule(NOTIFICATION_LISTENER, AppFeature.NOTIFICATION_FORWARDING, runtime = false, specialAccess = true,
             rationale = "Read phone notifications so they can be forwarded to the wearable. Only apps you allow are forwarded."),
-        PermissionRule(READ_PHONE_STATE, AppFeature.CALL_ALERTS, runtime = true,
-            rationale = "Detect incoming calls to alert you on the wearable."),
-        PermissionRule(READ_CONTACTS, AppFeature.CALLER_NAMES, runtime = true,
-            rationale = "Show the caller's name instead of the number. Contacts never leave the phone."),
+        PermissionRule(NOTIFICATION_LISTENER, AppFeature.CALL_ALERTS, runtime = false, specialAccess = true,
+            rationale = "Incoming calls are detected from the dialer's call notification, which already shows the caller name. " +
+                "This avoids the phone-state, call-log and contacts permissions entirely."),
         PermissionRule(RECEIVE_BOOT_COMPLETED, AppFeature.RECONNECT_ON_BOOT, runtime = false,
             rationale = "Reconnect to your wearable after the phone restarts (off by default)."),
+    )
+
+    /**
+     * Permissions Gadgetbridge or similar apps request that WearBridge deliberately does not,
+     * shown in the privacy dashboard so the user can see what is *not* asked for and why.
+     */
+    val notRequested: List<Pair<String, String>> = listOf(
+        "android.permission.INTERNET" to "No network access at all: the app works fully offline and cannot send data anywhere.",
+        "android.permission.READ_PHONE_STATE" to "Calls are detected from the dialer notification instead.",
+        "android.permission.READ_CONTACTS" to "Caller names come from the dialer notification; the contact list is never read.",
+        "android.permission.READ_CALL_LOG" to "Not needed for call alerts.",
+        "android.permission.ANSWER_PHONE_CALLS" to "Rejecting calls from the watch is not supported (see Known limitations).",
+        "android.permission.QUERY_ALL_PACKAGES" to "Only launcher apps are listed for notification filtering (<queries> element).",
+        "android.permission.ACCESS_BACKGROUND_LOCATION" to "Never needed: scanning on Android 12+ does not use location.",
+        "android.permission.READ_SMS / SEND_SMS" to "SMS replies from the watch are not supported.",
     )
 
     fun rulesFor(feature: AppFeature, sdk: Int): List<PermissionRule> =

@@ -16,9 +16,11 @@ buildscript {
         classpath(libs.ksp.gradlePlugin)
         if (!jvmOnly) {
             classpath(libs.android.gradlePlugin)
+            classpath(libs.room.gradlePlugin)
         }
     }
 }
+
 
 tasks.register("jvmTests") {
     group = "verification"

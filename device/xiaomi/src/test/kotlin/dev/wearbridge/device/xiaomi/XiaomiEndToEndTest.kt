@@ -10,6 +10,7 @@ import dev.wearbridge.core.model.ConnectionState
 import dev.wearbridge.core.model.DeviceEvent
 import dev.wearbridge.core.model.DeviceException
 import dev.wearbridge.core.model.FindDeviceFeature
+import dev.wearbridge.core.model.FindPhoneFeature
 import dev.wearbridge.core.model.IncomingCall
 import dev.wearbridge.core.model.MusicAction
 import dev.wearbridge.core.model.MusicFeature
@@ -102,6 +103,23 @@ class XiaomiEndToEndTest {
             assertEquals(77, d.battery.value?.levelPercent)
             d.disconnect()
         }
+    }
+
+    @Test
+    fun `dropped link after ready is reported as link lost and reconnect works`() = runTest {
+        val w = watch(2)
+        val d = newDevice(w)
+        d.connect()
+        assertEquals(ConnectionState.Ready, d.connectionState.value)
+        w.dropConnection()
+        testScheduler.advanceUntilIdle()
+        val state = d.connectionState.value
+        assertIs<ConnectionState.Failed>(state)
+        assertIs<ConnectionError.LinkLost>(state.error)
+        d.connect()
+        assertEquals(ConnectionState.Ready, d.connectionState.value)
+        assertTrue(w.authenticated)
+        d.disconnect()
     }
 
     @Test
@@ -211,6 +229,10 @@ class XiaomiEndToEndTest {
             ),
             list,
         )
+
+        d.feature<FindPhoneFeature>()!!.findPhoneStopped()
+        testScheduler.advanceUntilIdle()
+        assertTrue(w.phoneReportedFound)
     }
 
     @Test

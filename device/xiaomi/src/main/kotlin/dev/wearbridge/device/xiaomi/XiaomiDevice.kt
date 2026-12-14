@@ -15,6 +15,7 @@ import dev.wearbridge.core.model.DeviceInfo
 import dev.wearbridge.core.model.DeviceModel
 import dev.wearbridge.core.model.Direction
 import dev.wearbridge.core.model.FindDeviceFeature
+import dev.wearbridge.core.model.FindPhoneFeature
 import dev.wearbridge.core.model.IncomingCall
 import dev.wearbridge.core.model.MusicFeature
 import dev.wearbridge.core.model.MusicState
@@ -29,6 +30,7 @@ import dev.wearbridge.core.model.WearableDevice
 import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.engine.OperationTimeoutException
 import dev.wearbridge.core.protocol.engine.PendingRequests
+import dev.wearbridge.core.protocol.transport.LinkState
 import dev.wearbridge.device.xiaomi.crypto.XiaomiCrypto
 import dev.wearbridge.device.xiaomi.proto.CommandType
 import dev.wearbridge.device.xiaomi.proto.XiaomiCommand
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -95,6 +98,7 @@ class XiaomiDevice(
     private val lifecycle = Mutex()
     private var channel: XiaomiSppChannel? = null
     private var dispatcher: Job? = null
+    private var linkWatcher: Job? = null
 
     /** Notification id -> source package, needed to dismiss on the watch. Bounded. */
     private val notificationPackages = object : LinkedHashMap<Int, String>(64, 0.75f, true) {
@@ -124,6 +128,7 @@ class XiaomiDevice(
             _state.value = ConnectionState.Initializing
             initialize()
             _state.value = ConnectionState.Ready
+            watchLink(ch)
         } catch (e: DeviceException) {
             teardown()
             _state.value = ConnectionState.Failed(e.error)
@@ -156,7 +161,29 @@ class XiaomiDevice(
         scope.cancel()
     }
 
+    /**
+     * After the device is ready, a drop of the RFCOMM link (out of range, Bluetooth toggled) must be
+     * reported as [ConnectionError.LinkLost] so the connection manager can schedule a reconnect.
+     */
+    private fun watchLink(ch: XiaomiSppChannel) {
+        linkWatcher = scope.launch {
+            ch.linkState.first { it == LinkState.DISCONNECTED }
+            // Handle in a separate coroutine: teardown() cancels this watcher.
+            scope.launch {
+                lifecycle.withLock {
+                    if (channel === ch && _state.value == ConnectionState.Ready) {
+                        internal("Link lost", error = true)
+                        teardown()
+                        _state.value = ConnectionState.Failed(ConnectionError.LinkLost())
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun teardown() {
+        linkWatcher?.cancel()
+        linkWatcher = null
         pending.failAll(DeviceException(ConnectionError.GattError(-1, "disconnected")))
         dispatcher?.cancel()
         dispatcher = null
@@ -343,6 +370,13 @@ class XiaomiDevice(
         }
     }
 
+    private val findPhone = object : FindPhoneFeature {
+        override suspend fun findPhoneStopped() {
+            requireReady()
+            send(XiaomiMessages.System.findPhoneStopped(), "find phone stop")
+        }
+    }
+
     private val features: Map<KClass<out DeviceFeature>, Pair<Capability, DeviceFeature>> = mapOf(
         TimeSyncFeature::class to (Capability.TIME_SYNC to timeSync),
         NotificationFeature::class to (Capability.NOTIFICATIONS to notifications),
@@ -351,6 +385,7 @@ class XiaomiDevice(
         RealtimeHeartRateFeature::class to (Capability.HEART_RATE_REALTIME to realtime),
         MusicFeature::class to (Capability.MUSIC_CONTROL to music),
         FindDeviceFeature::class to (Capability.FIND_DEVICE to find),
+        FindPhoneFeature::class to (Capability.FIND_PHONE to findPhone),
     )
 
     @Suppress("UNCHECKED_CAST")

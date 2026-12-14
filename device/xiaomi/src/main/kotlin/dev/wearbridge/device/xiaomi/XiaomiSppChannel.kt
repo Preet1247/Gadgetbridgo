@@ -8,6 +8,7 @@ import dev.wearbridge.core.protocol.bytes.ProtocolFormatException
 import dev.wearbridge.core.protocol.bytes.toHex
 import dev.wearbridge.core.protocol.engine.OperationTimeoutException
 import dev.wearbridge.core.protocol.transport.BluetoothUuids
+import dev.wearbridge.core.protocol.transport.LinkState
 import dev.wearbridge.core.protocol.transport.StreamLink
 import dev.wearbridge.device.xiaomi.crypto.AesCcm
 import dev.wearbridge.device.xiaomi.crypto.XiaomiCrypto
@@ -25,6 +26,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,6 +59,9 @@ class XiaomiSppChannel(
 ) {
     private val _inbound = MutableSharedFlow<XiaomiInbound>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.SUSPEND)
     val inbound: SharedFlow<XiaomiInbound> = _inbound
+
+    /** State of the underlying RFCOMM link, used by the device to detect a dropped connection. */
+    val linkState: StateFlow<LinkState> get() = link.state
 
     /** Negotiated SPP protocol version (1 or 2); valid after [open]. */
     var version: Int = 1

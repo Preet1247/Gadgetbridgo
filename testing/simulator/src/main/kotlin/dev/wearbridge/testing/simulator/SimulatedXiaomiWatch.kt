@@ -54,6 +54,9 @@ class SimulatedXiaomiWatch(
         private set
     var findWatchRinging: Boolean = false
         private set
+    /** Set when the phone reports it was found (find-phone stop sent by the phone). */
+    var phoneReportedFound: Boolean = false
+        private set
     var lastMusicInfo: ProtoMessage? = null
         private set
     var realtimeActive: Boolean = false
@@ -91,6 +94,13 @@ class SimulatedXiaomiWatch(
     }
 
     override suspend fun close() {
+        resetSession()
+        out.close()
+        _state.value = LinkState.DISCONNECTED
+    }
+
+    /** Simulates the watch going out of range: the link drops without the phone closing it. */
+    fun dropConnection() {
         resetSession()
         out.close()
         _state.value = LinkState.DISCONNECTED
@@ -230,6 +240,7 @@ class SimulatedXiaomiWatch(
             })
             CommandType.SYSTEM to 3 -> lastClock = cmd.section(XiaomiCommand.SYSTEM)?.message(4)
             CommandType.SYSTEM to 18 -> findWatchRinging = cmd.section(XiaomiCommand.SYSTEM)?.int(5) == 0
+            CommandType.SYSTEM to 17 -> if (cmd.section(XiaomiCommand.SYSTEM)?.int(5) == 1) phoneReportedFound = true
             CommandType.NOTIFICATION to 0 -> cmd.section(XiaomiCommand.NOTIFICATION)?.message(3)?.message(1)?.let { receivedNotifications += it }
             CommandType.NOTIFICATION to 1 -> cmd.section(XiaomiCommand.NOTIFICATION)?.message(4)?.messages(1)?.forEach { m -> m.int(1)?.let { dismissedNotifications += it } }
             CommandType.SCHEDULE to 0 -> sendCommandLocked(alarmList())

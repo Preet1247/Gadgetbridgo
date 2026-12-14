@@ -37,6 +37,10 @@ class ModelTest {
         assertEquals(emptyList(), PermissionPolicy.runtimePermissionsFor(AppFeature.NOTIFICATION_FORWARDING, 35))
         // INTERNET is deliberately absent from the policy.
         assertTrue(PermissionPolicy.rules.none { it.permission.endsWith("INTERNET") })
+        // Call alerts need no phone/contacts permission: only notification access.
+        assertEquals(emptyList(), PermissionPolicy.runtimePermissionsFor(AppFeature.CALL_ALERTS, 35))
+        assertTrue(PermissionPolicy.rules.none { it.permission.contains("PHONE") || it.permission.contains("CONTACTS") })
+        assertTrue(PermissionPolicy.notRequested.any { it.first.endsWith("INTERNET") })
     }
 
     @Test

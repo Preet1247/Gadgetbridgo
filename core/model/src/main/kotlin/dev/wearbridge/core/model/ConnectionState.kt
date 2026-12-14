@@ -51,6 +51,13 @@ sealed class ConnectionError(val title: String, val hint: String, open val detai
             "The connection dropped unexpectedly. Retrying usually helps; toggling Bluetooth can clear a stuck stack.",
         )
 
+    /** An established connection dropped (out of range, Bluetooth toggled, watch rebooted). */
+    data class LinkLost(override val detail: String? = null) :
+        ConnectionError(
+            "Connection lost",
+            "The wearable went out of range or Bluetooth was interrupted. WearBridge reconnects automatically when it is back.",
+        )
+
     data class AuthKeyMissing(override val detail: String? = null) :
         ConnectionError(
             "Authentication key required",

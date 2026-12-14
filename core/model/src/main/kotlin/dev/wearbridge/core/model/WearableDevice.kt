@@ -104,3 +104,8 @@ interface MusicFeature : DeviceFeature {
 interface FindDeviceFeature : DeviceFeature {
     suspend fun findDevice(start: Boolean)
 }
+
+/** The wearable asked the phone to ring ([DeviceEvent.FindPhone]); tells it the phone was found. */
+interface FindPhoneFeature : DeviceFeature {
+    suspend fun findPhoneStopped()
+}
