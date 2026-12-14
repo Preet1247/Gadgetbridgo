@@ -489,6 +489,69 @@ message instead of a corrupted one, or a stall:
 Not done: GATT service discovery and characteristic setup, MTU handling, the connection sequence,
 any Zepp OS service (notifications, alarms and so on), a simulator, and a driver.
 
+### B1.2 Zepp OS connection and first services (source reading for the driver, 2026-12-14)
+
+All CONFIRMED-SOURCE from the GB snapshot unless marked. `Z/` = `J/service/devices/huami/zeppos/`,
+`H/` = `J/service/devices/huami/`. Endpoint payloads are the decrypted message bodies; byte
+values in hex; integers little-endian.
+
+**Connection sequence** (`H/HuamiSupport.java:379-419`, `H/operations/init/InitOperation2021.java`,
+`Z/ZeppOsSupport.java`):
+
+| Step | What GB does | Source |
+|---|---|---|
+| 1 | Subscribe to notifications on `00000017-0000-3512-2118-0009af100700` (chunked read) only. | `Z/ZeppOsSupport.java:801-811` |
+| 2 | Authenticate (B1, §2.4), unencrypted on `0x0082`. | `InitOperation2021.java:91-105` |
+| 3 | After `10 05 01`: write the time to the standard Current Time characteristic `0x2A2B`, read the standard Device Information Service, then phases 2 and 3. | `InitOperation2021.java:181-197` |
+| 4 | Time value, 11 bytes: year u16, month, day, hour, minute, second, day of week with **Sunday = 0** (GATT uses Monday = 1), `00`, `08`, then the UTC offset in quarter hours including DST. GB's comment says the watch rejects the 10-byte GATT form with "Out of Range". | `Z/ZeppOsSupport.java:770-797`; `J/service/btle/BLETypeConversions.java:346-353` |
+| 5 | Phase 2: MTU request `01` on CONNECTION `0x0015`, battery request `03` on `0x0029`. | `Z/ZeppOsSupport.java:1157-1171` |
+| 6 | Phase 3: services list request `03` on endpoint `0x0000`. | `Z/ZeppOsSupport.java:1181-1197`; `Z/services/ZeppOsServicesService.java:32-35, 57-59` |
+| 7 | Services reply: `04 \| count u16 \| count × (endpoint u16, encrypted u8)`. Each listed service is then initialised; services the watch does not list are not used. | `ZeppOsServicesService.java:61-95`; `Z/ZeppOsSupport.java:1209-1250` |
+
+**Encryption per endpoint:** a message is encrypted when the services list marked its endpoint
+encrypted (`Z/ZeppOsSupport.java:1127-1131`; "not all watches have the same services encrypted").
+GB sends the phase-2 requests before the list arrives. On a first connection they therefore go
+unencrypted, and on a reconnect they use the previous connection's flags. That the watch accepts
+both is INFERRED from this; a capture would settle it. Incoming chunks carry their own flag.
+
+**Connection endpoint `0x0015`:** `02 | mtu-3 u16` = the watch's MTU announcement (GB uses value + 3);
+`03` from the watch is answered with `04` (GB: "some ping?").
+`Z/ZeppOsSupport.java:1536-1551`; constants `J/devices/huami/Huami2021Service.java:89-92`.
+
+**Battery `0x0029`:** request `03`; reply `04 | 20 bytes`, where byte 1 of the 20 = level in %,
+byte 2 = `00` normal / `01` charging (GB warns when the reply is not 21 bytes in total).
+`Z/ZeppOsSupport.java:420-424, 1601-1613`; `H/HuamiBatteryInfo.java` (field comments and getters).
+
+**Find device `0x001a`:** phone `03` start / `06` stop; watch `04` ack. Find phone: watch `11`
+start, phone answers `12 01`; watch `13` stop; `15` mode. `Z/ZeppOsSupport.java:302-323, 1455-1497`;
+constants `Huami2021Service.java:39-47`.
+
+**Notifications `0x001e`** (`Z/services/ZeppOsNotificationService.java`):
+* Capabilities: phone `01`; watch `02 | version u8 | …`. For version ≥ 4: u16, u8, u8, `n` u16,
+  `n` bytes; for version ≥ 5: supports-pictures u8, supports-key u8. GB warns for versions other
+  than 4 and 5. (:104-140)
+* Show: `03 | id u32 | type (FA normal, 05 SMS) | 00 | package\0 | sender or title\0 | body\0 |
+  app name\0 | has-reply u8` then `00` (silent) if version ≥ 5, picture flag if supported, key\0
+  if supported. Strings UTF-8. GB truncates the body to 512 characters, "TODO Check real limit".
+  (:242-244, 288-380)
+* Remove from phone: `03 | id u32 | FA | 02 | 00 00 00 00 00` (:382-399).
+* Call: `03 | 00000000 | 03 | state (00 incoming, 02 ended) | 00 | name\0 | 00 00 | number\0 |
+  reply-allowed u8` (:246-286). Without a phone permission WearBridge has no number (ADR-005).
+* From the watch: `05 03 | id u32` dismissed; `05 02` mute call; `05 01` reject call (:167-189).
+
+**Alarms `0x000f`** (`Z/services/ZeppOsAlarmsService.java`):
+* Create or replace: `03 01 | flags | position | hour | minute | repeat | 00 00 00 00 00`; flags
+  `01` smart wake-up, `04` enabled (:47, 65, 117-146).
+* Delete: `05 01 | position` (:148-152).
+* Request `09`; reply `0a | count | count × 10 bytes` laid out as flags, position, hour, minute,
+  repeat, … (:157-216). Watch `0f` = alarms changed on the watch (GB re-requests).
+* `repeat` uses GB's alarm bits: Monday = 0x01 … Sunday = 0x40, 0 = once
+  (`J/model/Alarm.java:28-37`), the same layout as WearBridge's `Alarm.repeatDays`.
+
+Not read yet: heart rate (`0x001d`), steps (`0x0016`), music, weather, activity fetch, device settings
+(config service). Model detection: GB matches Zepp OS models by Bluetooth name per coordinator;
+the list was not extracted.
+
 ## B2. Huawei / Honor
 
 | Field | Description |

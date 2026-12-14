@@ -107,3 +107,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Demo heart rate and sleep hidden where real data exists (F10); time index on heart rate. |
 | 2026-12-14 | Zepp OS protocol core added (ADR-013); 110 JVM tests. |
 | 2026-12-14 | Accessibility pass by code review: switch rows, alarm controls, day chips. |
+| 2026-12-14 | Zepp OS connection sequence and first services (battery, time, find device, notifications, calls, alarms) read from GB and specified in BLUETOOTH_PROTOCOLS B1.2, ready for the driver. |
