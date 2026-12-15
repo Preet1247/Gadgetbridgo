@@ -55,6 +55,11 @@ class DemoWatchFlowTest {
         }
     }
 
+    private fun back() {
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
     private fun scrollTo(matcher: SemanticsMatcher) {
         compose.onNode(hasScrollAction()).performScrollToNode(matcher)
     }
@@ -92,6 +97,10 @@ class DemoWatchFlowTest {
         compose.onNodeWithText("Sync activity").performClick()
         waitForText("Activity synced", substring = true, timeoutMs = 60_000)
 
+        // The device screen is a detail page without the bottom bar: go back to the tabs.
+        back()
+        waitForText(DemoWatch.model.displayName, substring = true)
+
         // Health shows the synced history: every card renders.
         tab("Health").performClick()
         waitForText("Steps, last 7 days")
@@ -102,7 +111,7 @@ class DemoWatchFlowTest {
 
         // Home shows the connected demo watch.
         tab("Home").performClick()
-        waitForText(DemoWatch.NAME, substring = true)
+        waitForText(DemoWatch.model.displayName, substring = true)
 
         tab("Notifications").performClick()
         waitForText("Notifications")
@@ -113,14 +122,14 @@ class DemoWatchFlowTest {
             scrollTo(hasText(page))
             compose.onNodeWithText(page).performClick()
             compose.waitForIdle()
-            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            back()
             waitForText("Privacy dashboard")
         }
 
         // Back on the device screen, the watch is still connected after all that navigation.
         tab("Devices").performClick()
-        waitForText(DemoWatch.NAME, substring = true)
-        compose.onAllNodesWithText(DemoWatch.NAME, substring = true).onFirst().performClick()
+        waitForText(DemoWatch.model.displayName, substring = true)
+        compose.onAllNodesWithText(DemoWatch.model.displayName, substring = true).onFirst().performClick()
         waitForText("Disconnect")
     }
 }
