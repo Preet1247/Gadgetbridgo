@@ -6,6 +6,18 @@ Versions follow semantic versioning once the first release is tagged.
 ## [Unreleased] — 0.1.0 development
 
 ### Added
+- **SpO2 and stress history (simulator-tested):** "Sync activity" now imports blood-oxygen and
+  stress readings. Xiaomi watches: the SpO2 and stress values in their per-minute files (version 3
+  and later; not the Mi Watch Lite, which Gadgetbridge says has neither). Zepp OS watches: automatic
+  and manual stress and SpO2, fetched after activity in Gadgetbridge's order, each continuing from
+  where its last sync ended; a type the watch refuses does not stop the others, and data with a bad
+  checksum stays on the watch. The Health tab shows 7-day SpO2 and stress charts, labelled as
+  wearable estimates, not medical measurements. Readings are included in export, import, retention
+  and "forget device". New database version 2 with a tested migration (ADR-017; KNOWN_LIMITATIONS
+  ZEPP-13). 27 new tests; not hardware-verified.
+- **Compose UI tests:** 10 Robolectric tests for the pairing dialog, the key and user-ID dialogs
+  and the activity sync line run in CI. They found that the pairing dialog could not scroll, which
+  hid its troubleshooting button on small screens (fixed).
 - **Zepp OS activity and sleep history (simulator-tested):** "Sync activity" now works for the 21
   Zepp OS models. It fetches minutes with steps and heart rate the way Gadgetbridge does, up to six
   rounds per sync, the first reaching back 100 days, and continues from where the last sync ended.
@@ -13,6 +25,7 @@ Versions follow semantic versioning once the first release is tagged.
   it calls arbitrary; WearBridge does not). Minutes are stored before the watch is told it may drop
   them; data that cannot be read is left on the watch. Workouts, SpO2 and stress are not fetched
   (KNOWN_LIMITATIONS ZEPP-1, ZEPP-10 to ZEPP-12). 26 new tests; not hardware-verified.
+  *SpO2 and stress added 2026-12-15, see above.*
 - Drivers can keep small per-device bookkeeping, such as where the next history fetch starts, in a
   separate `device_state` file; it is removed when the device is forgotten (ADR-016).
 - **Zepp OS watches can be paired (simulator-tested):** the 21 Amazfit and Mi Band 7 models

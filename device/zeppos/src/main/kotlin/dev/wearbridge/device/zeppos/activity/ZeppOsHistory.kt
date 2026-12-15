@@ -11,9 +11,9 @@ import dev.wearbridge.core.protocol.bytes.ByteReader
  * own cursor, as GB keeps one per operation (`getLastSyncTimeKey`). Codes:
  * GB: service/devices/huami/operations/fetch/HuamiFetchDataType.java:20-28 (CONFIRMED-SOURCE).
  *
- * GB fetches sports summaries, PAI and statistics as well, and heart-rate statistics, respiratory
- * rate and temperature behind its "experimental features" switch (:1714-1729). WearBridge does not
- * fetch those yet (KNOWN_LIMITATIONS ZEPP-13).
+ * GB fetches sports summaries, debug logs, PAI and statistics as well, and heart-rate statistics,
+ * sleep respiratory rate and temperature behind its "experimental features" switch (:1715-1729).
+ * WearBridge does not fetch those yet (KNOWN_LIMITATIONS ZEPP-13).
  */
 enum class ZeppOsHistoryType(
     val code: Int,

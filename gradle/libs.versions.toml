@@ -11,6 +11,9 @@ lifecycle = "2.10.0"
 room = "2.8.3"
 junit4 = "4.13.2"
 robolectric = "4.16"
+# The Android runtime Robolectric 4.16 loads for sdk=34 (src/test/resources/robolectric.properties),
+# as named in the CI log of the run for d44f772. Change it together with robolectric or the sdk.
+robolectricAndroidAll = "14-robolectric-10818077-i7"
 androidxCore = "1.15.0"
 datastore = "1.2.0"
 androidxTestCore = "1.7.0-rc01"
@@ -52,3 +55,4 @@ androidx-test-core = { group = "androidx.test", name = "core", version.ref = "an
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "androidxCore" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+robolectric-android-all = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAll" }

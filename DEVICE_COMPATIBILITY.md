@@ -110,8 +110,11 @@ a user-supplied pairing key (`BONDING_STYLE_REQUIRE_KEY`, `XiaomiCoordinator.jav
    channel; [BLUETOOTH_PROTOCOLS.md A8.4a](BLUETOOTH_PROTOCOLS.md)). Imported: daily details
    versions 1–4 (per-minute steps and heart rate), sleep stages version 2 (deep, light, REM,
    awake) and, since 2026-12-14, sleep details versions 0–4 (bed and wake-up time and stages; not
-   the heart-rate, SpO2, snore and RR samples inside them). Not imported: daily summaries, manual
-   samples (SpO2, stress), workouts and GPS; those files are acknowledged as GB does unless the
+   the heart-rate, SpO2, snore and RR samples inside them). Since 2026-12-15 also the SpO2 and
+   stress readings in daily details files of version 3 and later (Health tab, 7-day charts), for
+   every Xiaomi model except the Mi Watch Lite, for which Gadgetbridge claims neither
+   (`MiWatchLiteCoordinator.java:56-64`). Not imported: daily summaries, manual samples (spot SpO2
+   and stress readings), workouts and GPS; those files are acknowledged as GB does unless the
    user turns on "Keep unreadable activity files on the watch" (KNOWN_LIMITATIONS F1). *Superseded:
    "Not imported: daily summaries, sleep details, …" (until 2026-12-14).* No automatic or periodic sync (ADR-009). Tests:
    `XiaomiActivitySyncTest`, `ActivityParsersTest`, `ActivityFileTransferTest`,
@@ -212,8 +215,10 @@ them as "Detected only"; pairing is refused. Every feature cell of the row stays
 10. **Zepp OS find phone**: the phone always rings; the watch's "vibrate only" mode is ignored (ZEPP-6).
 11. **Zepp OS activity and sleep history** (since 2026-12-15, simulator-tested): minutes with steps
    and heart rate, fetched over `…0004`/`…0005` as GB does (BLUETOOTH_PROTOCOLS B1.4). Sleep is
-   stored as asleep without stages (ZEPP-10). Workouts, SpO2, stress and GB's other fetch types are
-   not fetched (ZEPP-1).
+   stored as asleep without stages (ZEPP-10). Since 2026-12-15 also automatic and manual stress and
+   SpO2, each fetched after activity with its own cursor (BLUETOOTH_PROTOCOLS B1.5, ZEPP-13).
+   Workouts, PAI and GB's other fetch types are not fetched (ZEPP-1). *Superseded (until
+   2026-12-15): "Workouts, SpO2, stress and GB's other fetch types are not fetched (ZEPP-1)."*
 
 Entry counts are from [GB_DEVICE_MATRIX.md §1](docs/research/GB_DEVICE_MATRIX.md). Which features
 each of these watches supports *in GB* depends on the model and is often negotiated at runtime;

@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-15 (Zepp OS activity and sleep history)_
+_Last updated: 2026-12-15 (SpO2 and stress history; Compose UI tests)_
 
 ## Summary
 
@@ -10,7 +10,8 @@ authentication, notifications, calls, alarms, music, find device and phone, real
 and activity and sleep history sync. Zepp OS over BLE (21 Amazfit / Mi Band 7 models, since
 2026-12-14): authentication, battery, time, notifications, calls, alarms, live heart rate and steps,
 music, find device and phone, and since 2026-12-15 activity and sleep history (sleep without
-stages). All of it is verified against simulators and
+stages). Since 2026-12-15 both drivers also import SpO2 and stress readings, shown on the Health
+tab. All of it is verified against simulators and
 independent crypto vectors, not hardware.
 The Android app (Compose UI, Bluetooth links, storage, services) builds in CI: unit tests, lint
 and debug and release APKs pass (first green run 2026-12-14). Every high and medium audit finding
@@ -44,6 +45,8 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Xiaomi SPP v1/v2 driver: auth, encryption, info, battery, time, notifications, calls, alarms, HR, steps, music, find device/phone, link loss | Known-answer crypto vectors, 7 framing tests, 12 end-to-end simulator tests |
 | Xiaomi BLE transport for the 9 BLE-only models (worker W2, reviewed by the lead: GB citations and UUIDs re-checked, code read in full); app credential entry for the user ID and bonding of BLE models | 53 driver tests against a new BLE simulator, 5 new app tests |
 | Xiaomi activity and sleep history sync (daily details v1–4, sleep stages v2, sleep details v0–4 since 2026-12-14) | 44 driver tests (sync, transfer, parsers, file ids) + fuzzing + 6 DeviceManager tests |
+| SpO2 and stress history (2026-12-15): Xiaomi daily details v≥3; Zepp OS automatic and manual stress and SpO2 fetch types with per-type cursors; `measurements` table (database v2, `MIGRATION_1_2`, ADR-017); export/import, retention, forget; Health tab charts | 13 Zepp OS tests, 1 Xiaomi parser test, 3 app text tests, 1 row test; 2 storage tests and 2 migration tests (CI); mutation run 7/8 caught, 1 equivalent |
+| Compose UI tests (2026-12-15): pairing dialog, key and user-ID dialogs, activity sync line, dark theme | `DeviceDialogsUiTest` 10/10 in CI (Robolectric); found the non-scrolling pairing dialog |
 | Robustness against malformed watch input (audit H1, M4) | 5 tests, including 800 random commands over SPP v1 and v2 |
 | Zepp OS activity and sleep history (2026-12-15): GB's Huami fetch on `…0004`/`…0005`, rounds, cursor in a new `DeviceStateStore` (ADR-016, DataStore in the app, cleared on forget), acknowledgement after storing, sleep without stages; simulator fetch with fault injection | 26 tests (`ZeppOsFetchTest` 10, `ZeppOsActivitySyncTest` 16), twelve deliberate breakages caught; 1 Robolectric store test (CI) |
 | Zepp OS driver (`ZeppOsDevice`, `ZeppOsChannel`) over `GattLink`: GB's connection order, capabilities from the services list (ADR-015), per-endpoint encryption, MTU handling, battery, time, notifications, calls, alarms, live heart rate and steps, music, find device and phone; `SimulatedZeppOsWatch`; app key entry; models `SIMULATOR_TESTED` | 28 end-to-end tests against the simulator (three deliberate breakages each caught), 1 app test |
@@ -52,7 +55,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Simulated Xiaomi watch with fault injection and activity files | used by the end-to-end, sync, robustness and DeviceManager tests |
 | Android Bluetooth layer (RFCOMM, GATT queue, scanner, bonding, adapter state) | compiled in CI; not run on a phone |
 | Keystore secret store | compiled in CI; not run on a phone |
-| Room storage, DataStore settings, export/import (streamed, validated); demo data hidden where real data exists | Room queries validated by KSP in CI; 5 Robolectric tests pass in CI |
+| Room storage, DataStore settings, export/import (streamed, validated); demo data hidden where real data exists | Room queries validated by KSP in CI; Robolectric storage tests in CI (6 before the SpO2 work; 10 with it) |
 | Compose UI: Home, Devices (scan/pair/detail/alarms/activity sync), Health (incl. sleep nights), Notifications, Settings, Privacy dashboard, Protocol log, About | compiled and linted in CI; never displayed on a phone |
 | DeviceManager (one loop per device, backoff, Bluetooth-off handling, user-initiated reconnect, persistence, activity sync) | 17 tests against the simulator |
 | Notification bridge without phone/contacts permissions | 8 rule tests |
@@ -76,17 +79,17 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 3. Smart Band 10/11/11 Pro confirmation with a real device.
 4. Hardware check of the Xiaomi BLE path: MTU, bonding (BLE-6), the encrypted-set handshake at low MTU (BLE-2), `AndroidGattLink` with `autoConnect = false`.
 5. More activity file types (daily summary, manual samples, workouts). *Sleep details done 2026-12-14.* ~~A "keep unparsed files on the watch" setting~~ done 2026-12-14.
-6. Compose UI tests; battery and performance measurement.
-7. ~~Zepp OS driver~~ done 2026-12-14; ~~activity and sleep history~~ done 2026-12-15 (simulator-tested). Next for Zepp OS: hardware check (ZEPP-3/4/9/11), then sleep stages from a capture (ZEPP-10) and more fetch types (workouts, SpO2, stress).
+6. ~~Compose UI tests~~ started 2026-12-15 (dialogs; navigation and permission-denial tests still to do); battery and performance measurement.
+7. ~~Zepp OS driver~~ done 2026-12-14; ~~activity and sleep history~~ done 2026-12-15 (simulator-tested). Next for Zepp OS: hardware check (ZEPP-3/4/9/11), then sleep stages from a capture (ZEPP-10) and more fetch types (workouts, PAI). ~~SpO2, stress~~ done 2026-12-15 (ZEPP-13).
 8. ~~Pin CI actions to commit SHAs (I11)~~ done 2026-12-14.
 
 ## Test results
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 257 / 257 passed (231 in CI so far) |
-| App unit tests (JVM harness) | 44 / 44 passed |
-| Android unit tests in CI (app + Robolectric storage) | 48 / 48 passed (run 49380661739) |
+| JVM (`jvmTests`) | 271 / 271 passed (`cleanTest`, 2026-12-15) |
+| App unit tests (JVM harness) | 48 / 48 passed |
+| Android unit tests in CI (app + Compose UI + Robolectric storage) | 60 / 60 passed (run for `e319090`); the SpO2 commit adds 10 (see TESTING_REPORT history) |
 | Lint, APK assembly, no-INTERNET check (CI) | passed; lint 0 errors, 5 warnings reviewed |
 | Hardware | none |
 

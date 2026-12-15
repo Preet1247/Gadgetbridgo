@@ -381,6 +381,15 @@ trailing CRC inconsistently. Whether a watch resends un-acked files on the next 
 | 2 | No timeout on the id lists | Fails the sync if (8,1) gets no answer within the request timeout; goes on with today's ids if (8,2) gets none | A silent watch must not hang the sync |
 | 8 | Acks before parsing | Parses and stores, then acks. A file the phone fails to store is not acked, so the watch keeps it | No data loss if storage fails. Files without a parser are still acked, as in GB |
 | 9 | Seven parsers | Three: daily details v1–4, sleep stages v2, sleep details v0–4 (stages only; its heart-rate, SpO2, snore and RR samples are skipped) | Reliability over coverage; the rest is listed in KNOWN_LIMITATIONS F1. *Superseded: "Two".* |
+| 9 | Daily details v≥3: SpO2 byte stored as read; stress 255 dropped (`activity/impl/DailyDetailsParser.java:137-152`). Its providers later drop 0 for both (`J/devices/xiaomi/XiaomiSpo2SampleProvider.java:32-34`, `XiaomiStressSampleProvider.java:32-34`) | Since 2026-12-15: both read; only 1–100 kept, so 0 and 255 never reach the database. `automatic` is unknown (null): the minute record has no such flag | Values outside the scale are not readings; dropping them at parse time keeps the table clean |
+
+**SpO2 and stress in daily details (since 2026-12-15).** Versions 3 and later end each minute's
+record with two optional 8-bit groups, SpO2 then stress (GB: `activity/impl/DailyDetailsParser.java:137-152`,
+CONFIRMED-SOURCE). WearBridge stores them as `HealthMeasurement`s, one per minute that has a value
+in 1–100. GB claims both features for every Xiaomi model (`J/devices/xiaomi/XiaomiCoordinator.java:258-265`)
+except the Mi Watch Lite (`J/devices/xiaomi/miwatch/MiWatchLiteCoordinator.java:56-64`); WearBridge
+follows that. Manual-sample files (spot SpO2 and stress readings started on the watch) are still not
+parsed (KNOWN_LIMITATIONS F1). Simulator-tested only (`ActivityParsersTest`, `XiaomiActivitySyncTest`).
 
 ### A8.5 Schedule / alarms (type 17), `S/services/XiaomiScheduleService.java:58-71`
 
@@ -674,6 +683,33 @@ only.
 | Heart rate | Kept when 10-250 | `HeartRateUtils.java:24-25, 66-68` | CONFIRMED-SOURCE |
 | Sleep | Kind 120 = asleep; runs of consecutive minutes become a session without stages | `HuamiExtendedSampleProvider.java:37`; stages guessed at :91-106 with "arbitrary" thresholds, not copied | CONFIRMED-SOURCE; no stages is WearBridge's choice (ZEPP-10) |
 | Logging | Start command, answers and data `PERSONAL`; data packets by size only | – | WearBridge policy |
+
+### B1.5 Zepp OS stress and SpO2 history (`ZeppOsHistory.kt`, 2026-12-15)
+
+The same fetch messages as B1.4, with other type codes. Paths relative to
+`S/huami/operations/fetch/` unless they start with `S/` or `J/`. Simulator-tested only.
+
+| Field | Description |
+|---|---|
+| Device | Zepp OS models; `ZeppOsCoordinator` returns true for `supportsSpo2` and `supportsStressMeasurement`. CONFIRMED-SOURCE |
+| Protocol / UUIDs / Direction | As B1.4 (`…0004` control, `…0005` data). CONFIRMED-SOURCE |
+| Command | Start `01 \| type \| date`, then `02`, `03` as B1.4. Types: `13` automatic stress, `12` manual stress, `25` SpO2 (`HuamiFetchDataType.java:26-28`). CONFIRMED-SOURCE |
+| Order | GB queues activity, then stress automatic and manual, then SpO2 (`S/huami/HuamiSupport.java:1691, 1703-1704, 1712`); sports summaries, debug logs and PAI sit between them and are not fetched by WearBridge. When one operation finishes or fails, GB starts the next (`AbstractFetchOperation.java:137-153`). WearBridge runs the four in that order; a refusal or a bad round ends only that type. CONFIRMED-SOURCE |
+| Payload: automatic stress | One byte per minute from the start answer's time; `FF` = no reading (`FetchStressAutoOperation.java:59-88`). GB's comment gives the bands 0–39 relaxed, 40–59 mild, 60–79 moderate, 80–100 high (:68-71). CONFIRMED-SOURCE |
+| Payload: manual stress | Records of 5 bytes: `u32 LE time (Unix s, unsigned) \| u8 stress`; any other size fails the round (`FetchStressManualOperation.java:61-92`). CONFIRMED-SOURCE |
+| Payload: SpO2 | `u8 version (must be 2) \| records`, each 65 bytes: `u32 LE time (Unix s; GB reads it signed) \| u8 value \| 60 bytes GB does not read`; the value's top bit marks an automatic reading, the low 7 bits are the percentage. Size must be 1 + 65 n (`FetchSpo2NormalOperation.java:60-97`). CONFIRMED-SOURCE. What the 60 bytes hold: UNKNOWN (GB comment: "starts with a few spo2 values, but mostly zeroes after?") |
+| Authentication | None of its own. CONFIRMED-SOURCE |
+| Response | As B1.4. The CRC-32 in the end answer **is** checked for these types (`AbstractFetchOperation.java:170-172, 298-307`; only `FetchActivityOperation` overrides it); on a mismatch a Zepp OS watch is told to keep the data (`03 09`). CONFIRMED-SOURCE; WearBridge does the same |
+| Timeout | As B1.4: 15 s per answer or packet (WearBridge choice); a timeout ends the whole sync |
+| Reliability | CONFIRMED-SOURCE for the messages; simulator-tested; no capture. Experimental until a hardware test. |
+
+| Topic | WearBridge | GB evidence | Label |
+|---|---|---|---|
+| Cursor | One per type in `DeviceStateStore` (`zeppos_stress_auto_cursor`, `zeppos_stress_manual_cursor`, `zeppos_spo2_cursor`; activity keeps `zeppos_activity_cursor`) | One last-sync preference per operation (`getLastSyncTimeKey` in each operation) | CONFIRMED-SOURCE |
+| Where a round ends | Automatic stress: the last byte's minute. Manual stress and SpO2: the last record's time (the last one wins even if records are not in order). Next round starts a minute later | `FetchStressAutoOperation.java:82, 85`; `FetchStressManualOperation.java:80`; `FetchSpo2NormalOperation.java:85`; `AbstractRepeatingFetchOperation.java:87-88` | CONFIRMED-SOURCE |
+| Values kept | Stress 0–100, SpO2 1–100; others dropped | GB stores any value but `FF` (stress) | deliberate difference |
+| Watch without a type | A refused start (`10 01` with a status other than success) ends that type and counts as a failed round | GB ends the operation and runs the next (AFO:239-243, 137-153) | CONFIRMED-SOURCE; what a real watch answers is UNKNOWN (ZEPP-13) |
+| Logging | Per type: start, round counts, CRC result, refusals; values never | – | WearBridge policy |
 
 ## B2. Huawei / Honor
 

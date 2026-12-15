@@ -166,20 +166,25 @@ DeviceManager (app)  ── one connection loop per device ──►  WearableDe
 | Heart rate / steps | watch realtime push | `DeviceEvent` → `DeviceStore.recordHeartRate` / `recordDailySteps` (keeps the max for the day) | `heart_rate`, `daily_steps` | Home, Health charts |
 | Find phone | watch event | `PhoneIntegration` → `FindPhoneAlert` (alarm-stream sound + notification) → stop is reported back with `FindPhoneFeature.findPhoneStopped` | none | dialog + notification |
 | Music | watch button / media session changes | `MediaBridge` (needs notification-listener access). The volume key carries the volume the watch asks for; the phone steps once towards it, as GB does | none | — |
-| Activity and sleep history | "Sync activity" on the device screen | `DeviceManager.startActivitySync` → `ActivitySyncFeature.syncActivity` → `XiaomiActivityFetcher`: (8,1)/(8,2) id lists, (8,3) per file, parts on the activity channel, CRC-32, parse → `DeviceStore.saveActivity` in one transaction → then (8,5) ack | `activity_samples`, `heart_rate`, `daily_steps` (day total = max of stored minutes and live total), `sleep_spans` (a night replaces earlier reports of the same night) | progress and result on the device screen; Health charts and sleep nights |
+| Activity and sleep history | "Sync activity" on the device screen | `DeviceManager.startActivitySync` → `ActivitySyncFeature.syncActivity` → `XiaomiActivityFetcher`: (8,1)/(8,2) id lists, (8,3) per file, parts on the activity channel, CRC-32, parse → `DeviceStore.saveActivity` in one transaction → then (8,5) ack | `activity_samples`, `heart_rate`, `daily_steps` (day total = max of stored minutes and live total), `sleep_spans` (a night replaces earlier reports of the same night), `measurements` (SpO2 and stress; Zepp OS: `ZeppOsActivityFetcher`, one loop per fetch type, ADR-017) | progress and result on the device screen; Health charts, sleep nights, SpO2 and stress cards |
 
 ## 5. Persistence
 
 * **Room** (`wearbridge.db`, schema exported to `core/storage/schemas`). Tables: `devices`,
-  `heart_rate`, `daily_steps`, `activity_samples`, `sleep_spans`, `notification_apps`. Health
+  `heart_rate`, `daily_steps`, `activity_samples`, `sleep_spans`, `notification_apps` and, since
+  version 2, `measurements` (SpO2 and stress readings, ADR-017). Health
   queries are paged and bounded by time range. A retention setting prunes old samples (0 = keep).
-  Time-range queries use an index (`heart_rate.timestampEpochSec`, `sleep_spans.endEpochSec`).
+  Time-range queries use an index (`heart_rate.timestampEpochSec`, `sleep_spans.endEpochSec`,
+  `measurements(kind, timestampEpochSec)`).
   The demo watch's rows are kept in the same tables, and every query that feeds Home or Health
   shows them only where no real device has data (daily steps: per day; heart rate and sleep: per
   queried period).
-* **Schema versions:** every change after the first build bumps the version and adds a
-  migration; destructive fallback is off. Version 1 has never been built or installed, so it is
-  defined by the schema the first CI build exports (SECURITY_AUDIT L20).
+* **Schema versions:** every change bumps the version and adds a migration; destructive fallback
+  is off. Version 1 is the schema the first CI build exported (2026-12-14). Version 2 adds
+  `measurements` (`MIGRATION_1_2`, tested by `MigrationTest` from the committed 1.json). CI fails
+  when the exported schema differs from the committed one. *Superseded (until 2026-12-15):
+  "Version 1 has never been built or installed, so it is defined by the schema the first CI build
+  exports (SECURITY_AUDIT L20)."*
 * **DataStore** (`settings`): theme, forwarding, call alerts, reconnect, boot reconnect, protocol
   debug, retention. Privacy-sensitive options default to **off**.
 * **Secrets** live outside both: `KeystoreSecretStore` encrypts each device key with AES-256-GCM.
@@ -401,3 +406,25 @@ no secrets (those stay in the Keystore store) and no health values.
 newest stored sample as the cursor (Gadgetbridge does not do this, and after the user deletes
 health data the next sync would reach back 100 days again); the settings DataStore (mixes user preferences with
 device bookkeeping, and "reset settings" would reset the cursor).
+
+### ADR-017 SpO2 and stress in one `measurements` table; one fetch loop over several Zepp OS types
+**Decision:** SpO2 and stress readings are `HealthMeasurement(kind, time, value, automatic?)` in
+`ActivityData.measurements`, stored in one Room table `measurements` keyed by (address, kind, time)
+with an index on (kind, time). The database goes to version 2 with an explicit migration. The Zepp
+OS fetcher runs one loop over `ZeppOsHistoryType` (activity, automatic stress, manual stress, SpO2,
+GB's order), each with its own cursor in `DeviceStateStore` and its own round limit; a refusal or a
+bad round ends only that type, a timeout or a storage failure ends the sync. Values outside each
+kind's scale are dropped by the parsers, and `HealthMeasurement` refuses them.
+**Why:** both are single numbers at a time from the same sources (Xiaomi minute records, Zepp OS
+fetch types), shown the same way (a 7-day chart). One table keeps export, import, pruning and
+forgetting a device to one code path each. GB keeps one preference per operation and starts the
+next operation after a failure (`AbstractFetchOperation.java:137-153`), so per-type cursors and
+per-type failure match it. The activity cursor key is unchanged, so an existing install keeps its
+place.
+**Alternatives:** a table per kind (twice the DAO, export and migration code for the same shape);
+columns on `activity_samples` (Xiaomi gives per-minute values, but Zepp OS manual stress and SpO2
+are spot readings at arbitrary seconds, and most minutes would hold nulls); one shared cursor for
+all Zepp OS types (a refused type would stall or skip the others).
+**Consequences:** a manual and an automatic stress reading at the same second share a row
+(ZEPP-13 d). New kinds (temperature, respiratory rate) can be added to `MeasurementKind` without a
+schema change, but each needs its range and UI.
