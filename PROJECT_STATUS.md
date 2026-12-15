@@ -89,6 +89,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 |---|---|
 | JVM (`jvmTests`) | 271 / 271 passed (`cleanTest`, 2026-12-15) |
 | App unit tests (JVM harness) | 48 / 48 passed |
+| Emulator test (whole app, demo watch, Android 14) | 1 / 1 passed (run 49647212857) |
 | Android unit tests in CI (app + Compose UI + Robolectric storage) | 60 / 60 passed (run for `e319090`); the SpO2 commit adds 10 (see TESTING_REPORT history) |
 | Lint, APK assembly, no-INTERNET check (CI) | passed; lint 0 errors, 5 warnings reviewed |
 | Hardware | none |

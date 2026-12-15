@@ -6,6 +6,14 @@ Versions follow semantic versioning once the first release is tagged.
 ## [Unreleased] — 0.1.0 development
 
 ### Added
+- **Emulator test of the whole app in CI:** the demo watch is paired, connected and synced and
+  every screen is opened on an Android 14 emulator (`DemoWatchFlowTest`, CI job "Emulator test").
+  Passing since run 49647212857.
+
+### Fixed
+- The sync summary says "1 sleep session", not "1 sleep sessions".
+
+### Added (earlier)
 - **SpO2 and stress history (simulator-tested):** "Sync activity" now imports blood-oxygen and
   stress readings. Xiaomi watches: the SpO2 and stress values in their per-minute files (version 3
   and later; not the Mi Watch Lite, which Gadgetbridge says has neither). Zepp OS watches: automatic
