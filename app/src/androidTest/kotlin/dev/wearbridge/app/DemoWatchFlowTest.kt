@@ -4,7 +4,6 @@ import android.Manifest
 import android.os.Build
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -14,6 +13,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import dev.wearbridge.app.devices.DemoWatch
@@ -60,6 +61,16 @@ class DemoWatchFlowTest {
 
     @Test
     fun demoWatchPairsConnectsSyncsAndEveryScreenOpens() {
+        try {
+            flow()
+        } catch (e: Throwable) {
+            // What was on screen when the flow failed (CI prints the WB-TREE logcat lines).
+            runCatching { compose.onRoot().printToLog("WB-TREE") }
+            throw e
+        }
+    }
+
+    private fun flow() {
         // A freshly booted emulator may still be locked; touches only reach a focused window.
         compose.activityRule.scenario.onActivity {
             it.setShowWhenLocked(true)
@@ -67,8 +78,10 @@ class DemoWatchFlowTest {
         }
         compose.waitForIdle()
         // Devices → Add → demo watch. Pairing runs the real Xiaomi handshake against the simulator.
+        waitForText("WearBridge")
         tab("Devices").performClick()
-        compose.onNode(hasText("Add") and hasClickAction()).performClick()
+        waitForText("No wearables yet")
+        compose.onNodeWithText("Add a wearable").performClick()
         waitForText("Add the demo watch")
         compose.onNodeWithText("Add the demo watch").performClick()
 
