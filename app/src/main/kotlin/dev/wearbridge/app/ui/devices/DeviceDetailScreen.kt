@@ -334,7 +334,7 @@ private fun Header(d: DeviceSnapshot, onConnect: () -> Unit, onDisconnect: () ->
 }
 
 @Composable
-private fun ActivitySyncLine(status: ActivitySyncStatus) {
+internal fun ActivitySyncLine(status: ActivitySyncStatus) {
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
         when (status) {
             is ActivitySyncStatus.Running -> {
@@ -357,7 +357,7 @@ private fun ActivitySyncLine(status: ActivitySyncStatus) {
     }
 }
 
-private fun activitySyncSummary(s: ActivitySyncStatus.Done): String = buildString {
+internal fun activitySyncSummary(s: ActivitySyncStatus.Done): String = buildString {
     append("Activity synced ${Format.relative(s.atEpochMs).lowercase()}: ")
     if (s.filesListed == 0) {
         append("nothing new on the wearable.")
@@ -464,7 +464,7 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
 }
 
 @Composable
-private fun KeyDialog(spec: AuthKeySpec, onDismiss: () -> Unit, onSave: (String) -> String?) {
+internal fun KeyDialog(spec: AuthKeySpec, onDismiss: () -> Unit, onSave: (String) -> String?) {
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var showKey by remember { mutableStateOf(false) }

@@ -84,7 +84,7 @@ sealed interface ActivitySyncStatus {
         val filesImported: Int,
         val filesUnsupported: Int,
         val filesFailed: Int,
-        /** Unsupported or failed files left on the wearable on purpose (setting). */
+        /** Unsupported or failed files left on the wearable on purpose (Xiaomi: the setting; Zepp OS: always). */
         val filesKept: Int = 0,
         val samples: Int,
         val sleepSessions: Int,

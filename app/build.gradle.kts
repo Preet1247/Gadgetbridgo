@@ -90,4 +90,10 @@ dependencies {
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Compose UI tests under Robolectric. No ui-test-manifest: it would put an exported activity in
+    // the debug APK; the tests register their host activity with Robolectric instead.
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }

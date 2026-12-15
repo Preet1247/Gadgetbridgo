@@ -234,7 +234,7 @@ private fun CandidateRow(c: CandidateUi, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PairingDialog(p: PairingUi, onPair: (String) -> Unit, onCancel: () -> Unit) {
+internal fun PairingDialog(p: PairingUi, onPair: (String) -> Unit, onCancel: () -> Unit) {
     var key by remember(p.candidate.address) { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     val started = p.running || p.error != null || p.step != PairStep.KEY
