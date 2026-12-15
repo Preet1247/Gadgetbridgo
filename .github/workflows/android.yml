@@ -141,28 +141,37 @@ jobs:
       - name: Build the app and the test APK
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - name: Start an Android 14 emulator
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-34;google_apis;x86_64"
+          ls -l /dev/kvm || echo "no /dev/kvm"
           yes | "$sdk/sdkmanager" --licenses > /dev/null || true
-          "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          timeout 600 "$sdk/sdkmanager" --install emulator platform-tools "$image" | grep -v "^\[" || true
+          "$ANDROID_HOME/emulator/emulator" -accel-check || true
           echo no | "$sdk/avdmanager" create avd -n ci -k "$image" -d pixel_6 --force
           nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -camera-back none -camera-front none > emulator.log 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
-          "$adb" wait-for-device
-          timeout 600 bash -c "until [ \"\$($adb shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 5; done"
+          booted() { [ "$(timeout 10 "$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+          for i in $(seq 1 120); do
+            if booted; then echo "booted after $((i * 5)) s"; break; fi
+            if ! pgrep -f "qemu-system|emulator -avd" > /dev/null; then echo "emulator exited"; cat emulator.log; exit 1; fi
+            sleep 5
+          done
+          if ! booted; then echo "not booted after 10 min"; tail -100 emulator.log; exit 1; fi
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do
             "$adb" shell settings put global "$s" 0
           done
           "$adb" shell input keyevent 82 || true
       - name: Run the instrumented tests
+        timeout-minutes: 15
         run: ./gradlew :app:connectedDebugAndroidTest --stacktrace
       - name: Logcat and emulator log on failure
         if: failure()
         run: |
-          "$ANDROID_HOME/platform-tools/adb" logcat -d -v time | grep -E "AndroidRuntime|WearBridge|wearbridge|TestRunner|FATAL" | tail -400 || true
+          timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d -v time | grep -E "AndroidRuntime|WearBridge|wearbridge|TestRunner|FATAL" | tail -400 || true
           tail -50 emulator.log || true
       - name: Upload instrumented test reports
         if: always()
