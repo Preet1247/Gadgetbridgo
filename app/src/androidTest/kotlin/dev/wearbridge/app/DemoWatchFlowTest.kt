@@ -60,6 +60,12 @@ class DemoWatchFlowTest {
 
     @Test
     fun demoWatchPairsConnectsSyncsAndEveryScreenOpens() {
+        // A freshly booted emulator may still be locked; touches only reach a focused window.
+        compose.activityRule.scenario.onActivity {
+            it.setShowWhenLocked(true)
+            it.setTurnScreenOn(true)
+        }
+        compose.waitForIdle()
         // Devices → Add → demo watch. Pairing runs the real Xiaomi handshake against the simulator.
         tab("Devices").performClick()
         compose.onNode(hasText("Add") and hasClickAction()).performClick()

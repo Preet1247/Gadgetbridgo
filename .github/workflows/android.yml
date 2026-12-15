@@ -168,6 +168,13 @@ jobs:
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do
             "$adb" shell settings put global "$s" 0
           done
+          # Touch input only reaches a focused, unlocked window (run 49644065087: "Failed to inject touch input").
+          "$adb" shell svc power stayon true || true
+          "$adb" shell input keyevent KEYCODE_WAKEUP || true
+          "$adb" shell wm dismiss-keyguard || true
+          "$adb" shell locksettings set-disabled true || true
+          sleep 20
+          "$adb" shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
           "$adb" shell input keyevent 82 || true
       - name: Run the instrumented tests
         timeout-minutes: 15
