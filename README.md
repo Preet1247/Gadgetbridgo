@@ -21,19 +21,23 @@ Xiaomi SPP (Bluetooth Classic) models: Smart Band 9 / 9 Pro / 8 Pro, Redmi Watch
 pairing with your device key · device info and battery · time sync · notification forwarding
 with per-app control and dismissal · incoming call alerts · alarms · realtime heart rate and
 steps · music control · find band · find phone · activity history (per-minute steps and heart
-rate) and sleep (both of Gadgetbridge's sleep formats), synced when you tap "Sync activity"
+rate), sleep (both of Gadgetbridge's sleep formats) and SpO2 and stress readings, synced when
+you tap "Sync activity"
 
 Xiaomi BLE models: Smart Band 8 / 8 Active / 7 Pro, Redmi Smart Band 2 / Pro, Redmi Watch 2 /
-2 Lite, Mi Watch Lite, Mi Watch Color Sport: the same features.
+2 Lite, Mi Watch Lite, Mi Watch Color Sport: the same features (the Mi Watch Lite without live
+heart rate, live steps, SpO2 and stress, as in Gadgetbridge).
 
 Zepp OS models (Amazfit Active / Active Edge, Balance, Band 7, Bip 5 / 5 Unity, Cheetah Pro / R /
 S, Falcon, GTR 3 / 3 Pro / 4 / Mini, GTS 3 / 4 / 4 Mini, T-Rex 2 / 3 / Ultra, Xiaomi Smart Band 7;
 21 in all): pairing with your auth key ·
 device info and battery · time sync · notifications and dismissal · call alerts · alarms ·
 live heart rate and steps · music control · find watch · find phone · activity and sleep
-history (sleep without stages).
+history (sleep without stages) · stress and SpO2 history.
 
-Not yet: workouts, SpO2 and stress history, Zepp OS sleep stages, weather, and Huawei, Garmin and older
+SpO2 and stress are the watch's own estimates and are shown as such, not as medical measurements.
+
+Not yet: workouts, spot SpO2 and stress readings from Xiaomi manual-sample files, Zepp OS sleep stages, weather, and Huawei, Garmin and older
 Amazfit watches ([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)).
 
 Smart Band 10, 11 and 11 Pro are listed as **experimental (inferred)**. An in-app **demo watch**
