@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import dev.wearbridge.app.devices.ActivitySyncStatus
 import dev.wearbridge.app.devices.AuthKeys
@@ -38,6 +39,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
+/** A password field (set by the password keyboard type, whether or not the text is shown). */
 private val PASSWORD = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
 
 /**
@@ -82,12 +84,12 @@ class DeviceDialogsUiTest {
         compose.onNodeWithText("Xiaomi Smart Band 9").assertExists()
         compose.onNode(hasText("Pair") and hasClickAction()).assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput(" 00112233445566778899aabbccddeeff ")
-        // Hidden by default: the field is a password field until "Show".
-        compose.onNode(hasSetTextAction()).assert(PASSWORD)
+        // Hidden by default: the field shows its masked text (EditableText is the transformed text).
+        compose.onNode(hasSetTextAction()).assert(PASSWORD).assert(!hasText("00112233", substring = true))
         compose.onNode(hasText("Pair") and hasClickAction()).assertIsEnabled().performClick()
         assertEquals("00112233445566778899aabbccddeeff", paired)
         compose.onNodeWithText("Show").performClick()
-        compose.onNode(hasSetTextAction()).assert(!PASSWORD)
+        compose.onNode(hasSetTextAction()).assert(hasText("00112233", substring = true))
         compose.onNodeWithText("Hide").assertExists()
     }
 
@@ -131,7 +133,8 @@ class DeviceDialogsUiTest {
         compose.onNodeWithText(error.hint).assertExists()
         compose.onNodeWithContentDescription("Failed").assertExists()
         compose.onNodeWithText("Keep the wearable within a metre", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Troubleshooting").performClick()
+        // The dialog scrolls; on a small screen the button is below the fold until scrolled to.
+        compose.onNodeWithText("Troubleshooting").performScrollTo().performClick()
         compose.onNodeWithText("Keep the wearable within a metre", substring = true).assertExists()
         compose.onNodeWithText("Hide troubleshooting").assertExists()
         compose.onNodeWithText("Retry").performClick()
@@ -156,7 +159,7 @@ class DeviceDialogsUiTest {
         }
         compose.onNodeWithText("Replace authentication key", substring = true, ignoreCase = true).assertExists()
         compose.onNode(hasSetTextAction()).performTextInput("1234")
-        compose.onNode(hasSetTextAction()).assert(PASSWORD)
+        compose.onNode(hasSetTextAction()).assert(PASSWORD).assert(!hasText("1234", substring = true))
         compose.onNodeWithText("Save").performClick()
         compose.onNodeWithText("Not a valid key").assertExists()
         assertEquals(listOf("1234"), saved)

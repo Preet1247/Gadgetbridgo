@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -243,7 +245,8 @@ internal fun PairingDialog(p: PairingUi, onPair: (String) -> Unit, onCancel: () 
         onDismissRequest = { if (!p.running) onCancel() },
         title = { Text(p.candidate.name ?: p.model.displayName) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Scrolls: with an error and the troubleshooting list open, the content is taller than a small screen.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SupportBadge(p.model.supportLevel)
                 if (p.model.supportLevel == SupportLevel.INFERRED || p.model.supportLevel == SupportLevel.SIMULATOR_TESTED) {
                     Text(p.model.supportLevel.explanation(), style = MaterialTheme.typography.bodySmall)
