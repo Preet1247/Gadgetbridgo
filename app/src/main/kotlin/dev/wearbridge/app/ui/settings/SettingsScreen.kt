@@ -193,7 +193,7 @@ fun SettingsScreen(padding: PaddingValues, onOpen: (Screen) -> Unit) {
                 )
                 SwitchListItem(
                     headline = "Keep unreadable activity files on the watch",
-                    supporting = "Files WearBridge cannot read yet (such as workouts) stay on the watch and are downloaded again at each sync. Off: the watch may delete them, as with Gadgetbridge",
+                    supporting = "Xiaomi: files WearBridge cannot read yet (such as workouts) stay on the watch and are downloaded again at each sync. Off: the watch may delete them, as with Gadgetbridge. Zepp OS watches always keep data WearBridge could not read",
                     checked = s.keepUnimportedActivityFiles, onCheckedChange = vm::setKeepUnimportedActivityFiles,
                 )
                 ListItem(

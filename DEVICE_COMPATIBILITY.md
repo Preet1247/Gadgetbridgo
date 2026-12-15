@@ -163,7 +163,7 @@ code expects it; no real watch has been connected. Every model gets the same cap
 none of GB's 21 coordinators overrides them; at connection they shrink to the endpoints the watch
 lists in its services list, so a watch without, say, the alarm endpoint shows no alarm feature.
 Pairing bonds first, as GB does for these models (`getBondingStyle` = `REQUIRE_KEY`). Limitations:
-KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9.
+KNOWN_LIMITATIONS ZEPP-1 to ZEPP-12.
 
 | Feature | Test (`ZeppOsEndToEndTest`) |
 |---|---|
@@ -179,6 +179,7 @@ KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9.
 | Find device / find phone | `find the watch, and the watch finds the phone` |
 | Malformed input, link loss | `malformed traffic is dropped…`, `a lost link fails the device…` |
 | Logging | `nothing logged reveals the key, and auth traffic is secret` |
+| Activity and sleep history (since 2026-12-15) | `ZeppOsActivitySyncTest` (16): rounds, cursor, six-round limit, sleep runs, storage failure, refused and silent watch, unreadable rounds, CRC, logging, concurrent syncs |
 
 *Superseded paragraphs (until 2026-12-14, kept for the record):*
 
@@ -199,15 +200,20 @@ them as "Detected only"; pairing is refused. Every feature cell of the row stays
 
 | Family | GB support (coordinator) | GB transport | Level | Pair | Battery | Info | Time | Notif. | Calls | Alarms | HR RT | Steps | Sleep | Activity | Music | Find dev. | Find ph. | Weather |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Amazfit / Zepp OS (Mi Band 7, Amazfit Balance, GTR/GTS 3+, …) | yes, 21 entries; `huami/zeppos/ZeppOsCoordinator` subclasses, e.g. `MiBand7Coordinator`, `AmazfitBalanceCoordinator` | BLE | `SIMULATOR_TESTED` (since 2026-12-14; *until then detection only*) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅⁹ | ❌ | ❌ | ✅ | ✅ | ✅¹⁰ | ❌ |
+| Amazfit / Zepp OS (Mi Band 7, Amazfit Balance, GTR/GTS 3+, …) | yes, 21 entries; `huami/zeppos/ZeppOsCoordinator` subclasses, e.g. `MiBand7Coordinator`, `AmazfitBalanceCoordinator` | BLE | `SIMULATOR_TESTED` (since 2026-12-14; *until then detection only*) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅⁹ | ✅¹¹ | ✅¹¹ | ✅ | ✅ | ✅¹⁰ | ❌ |
 | Huami legacy (Mi Band 2–6, Bip, GTR/GTS gen 1–2, …) | yes, 34 entries; `huami/HuamiCoordinator` subclasses, e.g. `MiBand6Coordinator` | BLE | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Huawei / Honor | yes, 33 entries; `huawei/HuaweiLECoordinator` or `huawei/HuaweiBRCoordinator` subclasses, e.g. `HuaweiBand6Coordinator`, `HuaweiWatchGT2Coordinator` | BLE (16) or Classic (17) | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Garmin | yes, 55 entries; `garmin/GarminCoordinator` subclasses | BLE | not listed | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 9. **Zepp OS steps**: only while live heart rate is on, as GB's live screen turns both on together;
-   WearBridge does not send the steps request GB defines but never sends. History (activity, sleep,
-   workouts) is not implemented for Zepp OS (ZEPP-1).
+   WearBridge does not send the steps request GB defines but never sends. Steps per minute also come
+   with the activity history (11). *Superseded (until 2026-12-15): "History (activity, sleep,
+   workouts) is not implemented for Zepp OS (ZEPP-1)."*
 10. **Zepp OS find phone**: the phone always rings; the watch's "vibrate only" mode is ignored (ZEPP-6).
+11. **Zepp OS activity and sleep history** (since 2026-12-15, simulator-tested): minutes with steps
+   and heart rate, fetched over `…0004`/`…0005` as GB does (BLUETOOTH_PROTOCOLS B1.4). Sleep is
+   stored as asleep without stages (ZEPP-10). Workouts, SpO2, stress and GB's other fetch types are
+   not fetched (ZEPP-1).
 
 Entry counts are from [GB_DEVICE_MATRIX.md §1](docs/research/GB_DEVICE_MATRIX.md). Which features
 each of these watches supports *in GB* depends on the model and is often negotiated at runtime;

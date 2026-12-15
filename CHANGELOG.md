@@ -6,12 +6,22 @@ Versions follow semantic versioning once the first release is tagged.
 ## [Unreleased] — 0.1.0 development
 
 ### Added
+- **Zepp OS activity and sleep history (simulator-tested):** "Sync activity" now works for the 21
+  Zepp OS models. It fetches minutes with steps and heart rate the way Gadgetbridge does, up to six
+  rounds per sync, the first reaching back 100 days, and continues from where the last sync ended.
+  Sleep is shown as asleep, without stages (Gadgetbridge guesses deep and REM sleep with thresholds
+  it calls arbitrary; WearBridge does not). Minutes are stored before the watch is told it may drop
+  them; data that cannot be read is left on the watch. Workouts, SpO2 and stress are not fetched
+  (KNOWN_LIMITATIONS ZEPP-1, ZEPP-10 to ZEPP-12). 26 new tests; not hardware-verified.
+- Drivers can keep small per-device bookkeeping, such as where the next history fetch starts, in a
+  separate `device_state` file; it is removed when the device is forgotten (ADR-016).
 - **Zepp OS watches can be paired (simulator-tested):** the 21 Amazfit and Mi Band 7 models
   Gadgetbridge supports now connect with the user's 16-byte auth key and offer battery, device
   information, time, notifications and their dismissal, calls, alarms, live heart rate with live
   steps, music control, find watch and find phone. The features shown are those the watch lists in
   its services list. Tested against a new simulated Zepp OS watch only (28 end-to-end tests); not
   hardware-verified; no activity, sleep or workout history (KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9).
+  *Activity and sleep history added 2026-12-15, see above.*
 - CI prints the lint report in its log.
 - CI actions are pinned to full commit SHAs, the ones our last green run used (audit I11).
 - **Xiaomi sleep-details files are imported (simulator-tested):** Gadgetbridge's second sleep

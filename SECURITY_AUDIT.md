@@ -14,6 +14,7 @@ and their resolution. Gadgetbridge's own security analysis, used as input, is in
 | Health data (heart rate, steps, sleep) | Room database | Personal / special category |
 | Notification content | Transient, in memory while forwarding | Personal |
 | Device identifiers (MAC, serial) | Room, UI | Personal-ish |
+| Sync cursors (since 2026-12-15; Zepp OS: time up to which history was fetched) | DataStore `device_state`, keys `<address>/<key>` | Low: says when data was last synced, no health values. Not exported (the app has backups off); removed when the device is forgotten and by "Delete all data". Fetch traffic is logged as `PERSONAL`, data packets by size only (tested in `ZeppOsActivitySyncTest`) |
 
 ## 2. Threat model
 

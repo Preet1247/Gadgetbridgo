@@ -1,5 +1,6 @@
 package dev.wearbridge.device.zeppos
 
+import dev.wearbridge.core.model.ActivitySyncFeature
 import dev.wearbridge.core.model.Alarm
 import dev.wearbridge.core.model.AlarmFeature
 import dev.wearbridge.core.model.CallFeature
@@ -122,6 +123,7 @@ class ZeppOsEndToEndTest {
             listedEndpoints = setOf(ZeppOsEndpoints.CONNECTION, ZeppOsEndpoints.BATTERY, ZeppOsEndpoints.NOTIFICATIONS, ZeppOsEndpoints.HEART_RATE)
             hasHeartRateService = false
             hasTimeCharacteristic = false
+            hasFetchCharacteristics = false
         }
         val caps = r.device.capabilities.value
         assertEquals(
@@ -131,6 +133,7 @@ class ZeppOsEndToEndTest {
         assertNull(r.device.feature(AlarmFeature::class))
         assertNull(r.device.feature(RealtimeHeartRateFeature::class))
         assertNull(r.device.feature(TimeSyncFeature::class))
+        assertNull(r.device.feature(ActivitySyncFeature::class))
         assertNotNull(r.device.feature(NotificationFeature::class))
         assertTrue(r.watch.timeWrites.isEmpty())
         assertEquals(emptyList(), r.watch.violations)

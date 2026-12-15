@@ -30,6 +30,7 @@ import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.log.ProtocolLogBuffer
 import dev.wearbridge.core.security.KeystoreSecretStore
 import dev.wearbridge.core.storage.DataExporter
+import dev.wearbridge.core.storage.DataStoreDeviceStateStore
 import dev.wearbridge.core.storage.SettingsStore
 import dev.wearbridge.core.storage.WearBridgeDatabase
 import dev.wearbridge.device.xiaomi.PhoneIdentity
@@ -71,6 +72,7 @@ class AppContainer(private val app: Application) {
     val settings = SettingsStore(app)
     val database = WearBridgeDatabase.open(app)
     val secrets = KeystoreSecretStore(app)
+    val deviceState = DataStoreDeviceStateStore(app)
     val availability = BluetoothAvailability(app)
     val scanner = BluetoothScanner(app)
     val bonds = BondManager(app)
@@ -93,7 +95,6 @@ class AppContainer(private val app: Application) {
     val registry = DeviceRegistry(
         listOf(
             XiaomiDriver(phoneIdentity, use24HourClock, Dispatchers.Default),
-            // Detection only: names Zepp OS watches in the scanner, cannot connect (no driver yet).
             ZeppOsDriver(Dispatchers.Default),
             DemoDriver(phoneIdentity, use24HourClock, Dispatchers.Default),
         ),
@@ -103,6 +104,7 @@ class AppContainer(private val app: Application) {
         links = RoutingLinkFactory(AndroidLinkFactory(app, availability), demo),
         secrets = secrets,
         log = protocolLog,
+        state = deviceState,
     )
 
     val deviceManager = DeviceManager(
@@ -148,6 +150,7 @@ class AppContainer(private val app: Application) {
     suspend fun forgetDevice(address: String) {
         deviceManager.forget(address)
         secrets.deleteAllFor(address)
+        deviceState.clear(address)
     }
 
     /**
@@ -159,6 +162,7 @@ class AppContainer(private val app: Application) {
         database.devices().all().forEach { forgetDevice(it.address) }
         withContext(Dispatchers.IO) { database.clearAllTables() }
         secrets.wipe()
+        deviceState.clearAll()
         settings.clear()
         BootReceiver.setEnabled(app, false)
         protocolLog.clear()

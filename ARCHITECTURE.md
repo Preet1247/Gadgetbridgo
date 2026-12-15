@@ -386,3 +386,18 @@ clear to endpoints the watch wants encrypted).
 reuses the transport and auth codecs (checked separately against independent vectors) and records
 every deviation from Gadgetbridge's behaviour in `violations`, which the end-to-end tests assert
 is empty.
+
+### ADR-016 Drivers keep small per-device state in a `DeviceStateStore`
+**Decision:** `DriverDependencies.state` (interface in `core/model`) lets a driver keep numbers per
+device across connections and app restarts. The app's implementation, `DataStoreDeviceStateStore`
+(`core/storage`), is a DataStore file of its own (`device_state`), keys `<address>/<key>`.
+`AppContainer.forgetDevice` and "Delete all data" clear it. The first user is the Zepp OS activity
+fetch, which stores where its next fetch starts (`zeppos_activity_cursor`).
+**Why:** the Zepp OS fetch is driven by a start time chosen by the phone (Gadgetbridge keeps it in
+its per-device shared preferences, `AbstractFetchOperation.java:355-371`); the Xiaomi sync needs no such state.
+A DataStore file needs no Room schema change and keeps bookkeeping out of health exports. It holds
+no secrets (those stay in the Keystore store) and no health values.
+**Alternatives:** a Room table (a schema version and migration for one number per device); the
+newest stored sample as the cursor (Gadgetbridge does not do this, and after the user deletes
+health data the next sync would reach back 100 days again); the settings DataStore (mixes user preferences with
+device bookkeeping, and "reset settings" would reset the cursor).

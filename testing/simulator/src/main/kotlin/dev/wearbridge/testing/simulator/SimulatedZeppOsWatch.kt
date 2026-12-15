@@ -2,6 +2,9 @@ package dev.wearbridge.testing.simulator
 
 import dev.wearbridge.core.model.ConnectionError
 import dev.wearbridge.core.model.DeviceException
+import dev.wearbridge.core.protocol.bytes.ByteReader
+import dev.wearbridge.core.protocol.bytes.ByteWriter
+import dev.wearbridge.core.protocol.bytes.Crc
 import dev.wearbridge.core.protocol.transport.BluetoothUuids
 import dev.wearbridge.core.protocol.transport.CharacteristicRef
 import dev.wearbridge.core.protocol.transport.GattCharacteristicInfo
@@ -11,6 +14,7 @@ import dev.wearbridge.core.protocol.transport.GattServiceInfo
 import dev.wearbridge.core.protocol.transport.LinkState
 import dev.wearbridge.core.protocol.transport.WriteType
 import dev.wearbridge.device.zeppos.ZeppOsGatt
+import dev.wearbridge.device.zeppos.activity.ZeppOsFetch
 import dev.wearbridge.device.zeppos.auth.ZeppOsAuth
 import dev.wearbridge.device.zeppos.crypto.B163
 import dev.wearbridge.device.zeppos.services.ZeppOsEndpoints
@@ -25,6 +29,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 import kotlin.random.Random
 
@@ -117,6 +125,57 @@ class SimulatedZeppOsWatch(
 
     fun messagesFor(endpoint: Int): List<PhoneMessage> = messages.filter { it.endpoint == endpoint }
 
+    // ---- Activity history (the Huami fetch, see ZeppOsFetch) -------------------------------------
+
+    /**
+     * Whether 0xFEE0 offers the fetch characteristics `…0004` and `…0005`. GB finds them by UUID in any
+     * of its services (AbstractFetchOperation.java:100-103); that they sit in 0xFEE0 is INFERRED.
+     */
+    var hasFetchCharacteristics = true
+
+    /** Start of the first minute the watch holds; [activityRecords] follow it, one per minute. */
+    var activityStartEpochSec: Long = 0
+
+    /** Minutes the watch holds, 8 bytes each (FetchActivityOperation.java:149-160); see [minuteRecord]. */
+    val activityRecords = mutableListOf<ByteArray>()
+
+    /** Most minutes the watch sends per fetch, so that a sync needs several rounds. A test choice. */
+    var maxMinutesPerRound = 24 * 60
+
+    /** Faults. */
+    var fetchStartStatus = ZeppOsFetch.SUCCESS
+    var fetchEndStatus = ZeppOsFetch.SUCCESS
+    var answerFetchStart = true
+    var silentAfterFetchData = false
+    var sendFetchCrc = true
+    var wrongFetchCrc = false
+
+    /** The 16-byte start answer with a trailing 0 ("it's 16 on the MB7", AbstractFetchOperation.java:245-246). */
+    var startAnswerWithTrailingZero = false
+
+    /** Announce the round's length but send no data packets. */
+    var announceWithoutData = false
+
+    /** Index of a data packet sent with a wrong counter. */
+    var badCounterAtPacket: Int? = null
+
+    /** Bytes added after the minutes, so the data is not a whole number of minutes. */
+    var extraFetchBytes = 0
+
+    /** Where the phone asked each round to start (epoch seconds, from its start commands). */
+    val fetchStarts = mutableListOf<Long>()
+
+    /** Acknowledgement bytes the phone sent: 0x01 drop, 0x09 keep. */
+    val fetchAcks = mutableListOf<Int>()
+
+    /** Last minute the phone allowed the watch to drop, if any. */
+    var droppedThrough: Long? = null
+        private set
+
+    /** The round being fetched: indices into [activityRecords]. */
+    private var fetchRange: IntRange? = null
+    private var fetchAnnounced = false
+
     // ---- GATT layout -------------------------------------------------------------------------
 
     private val feE0 = BluetoothUuids.fromShort(0xFEE0)
@@ -144,6 +203,10 @@ class SimulatedZeppOsWatch(
                 add(GattCharacteristicInfo(ZeppOsGatt.CHUNKED_WRITE, write or writeNr))
                 add(GattCharacteristicInfo(ZeppOsGatt.CHUNKED_READ, writeNr or notifyP))
                 if (hasTimeCharacteristic) add(GattCharacteristicInfo(ZeppOsGatt.CURRENT_TIME, read or write or notifyP))
+                if (hasFetchCharacteristics) {
+                    add(GattCharacteristicInfo(ZeppOsGatt.FETCH_CONTROL, write or notifyP))
+                    add(GattCharacteristicInfo(ZeppOsGatt.ACTIVITY_DATA, notifyP))
+                }
             }))
             if (hasHeartRateService) {
                 add(GattServiceInfo(heartRateService, listOf(GattCharacteristicInfo(ZeppOsGatt.HEART_RATE_MEASUREMENT, notifyP))))
@@ -236,6 +299,7 @@ class SimulatedZeppOsWatch(
                     timeWrites += value.copyOf()
                     trace += "time"
                 }
+                ZeppOsGatt.FETCH_CONTROL -> onFetchControl(value)
                 else -> violations += "write to $ref"
             }
         }
@@ -281,6 +345,101 @@ class SimulatedZeppOsWatch(
         heartRateOn = false
         stepsRealtimeOn = false
         findPhonePending = false
+        fetchRange = null
+        fetchAnnounced = false
+    }
+
+    private fun onFetchControl(value: ByteArray) {
+        if (!authenticated) violations += "fetch command before authentication"
+        if (ZeppOsGatt.FETCH_CONTROL !in enabled) violations += "fetch command without fetch-control notifications"
+        when (value.firstOrNull()?.toInt()?.and(0xFF)) {
+            ZeppOsFetch.CMD_START_DATE -> onFetchStart(value)
+            ZeppOsFetch.CMD_FETCH_DATA -> onFetchData(value)
+            ZeppOsFetch.CMD_ACK -> onFetchAck(value)
+            else -> violations += "unknown fetch command (${value.size} bytes)"
+        }
+    }
+
+    /** `01 | type | u16 LE year | month | day | hour | minute | second | tz`; answers `10 01 | status | length | first minute`. */
+    private fun onFetchStart(value: ByteArray) {
+        trace += "fetch start"
+        if (fetchRange != null) violations += "fetch started before the previous one was acknowledged"
+        if (value.size != 10 || value[1].toInt() != ZeppOsFetch.TYPE_ACTIVITY) {
+            violations += "fetch start of ${value.size} bytes, type ${value.getOrNull(1)}"
+            return
+        }
+        val r = ByteReader(value, 2)
+        val year = r.u16le(); val month = r.u8(); val day = r.u8(); val hour = r.u8(); val minute = r.u8(); val second = r.u8()
+        val offset = ZoneOffset.ofTotalSeconds(r.u8().toByte() * 900)
+        if (second != 0) violations += "fetch start not on a whole minute"
+        val since = try {
+            LocalDateTime.of(year, month, day, hour, minute, second).toEpochSecond(offset)
+        } catch (e: DateTimeException) {
+            violations += "fetch start with an impossible date"
+            return
+        }
+        fetchStarts += since
+        if (!answerFetchStart) return
+        if (fetchStartStatus != ZeppOsFetch.SUCCESS) {
+            notify(ZeppOsGatt.FETCH_CONTROL, byteArrayOf(0x10, 0x01, fetchStartStatus.toByte()))
+            return
+        }
+        val first = if (since <= activityStartEpochSec) 0 else ((since - activityStartEpochSec + 59) / 60).toInt()
+        val count = (activityRecords.size - first).coerceIn(0, maxMinutesPerRound)
+        fetchRange = first until first + count
+        fetchAnnounced = count > 0
+        val firstMinute = if (count > 0) activityStartEpochSec + 60L * first else since
+        val t = LocalDateTime.ofInstant(Instant.ofEpochSecond(firstMinute), offset)
+        val answer = ByteWriter().u8(0x10).u8(0x01).u8(ZeppOsFetch.SUCCESS)
+            .u32le(if (count > 0) count.toLong() * ZeppOsFetch.SAMPLE_SIZE + extraFetchBytes else 0L)
+            .u16le(t.year).u8(t.monthValue).u8(t.dayOfMonth).u8(t.hour).u8(t.minute).u8(t.second)
+            .u8((offset.totalSeconds / 900) and 0xFF)
+        if (startAnswerWithTrailingZero) answer.u8(0)
+        notify(ZeppOsGatt.FETCH_CONTROL, answer.toByteArray())
+    }
+
+    /** Sends the round on `…0005` (`counter | data`, as large as the MTU allows), then `10 02 | status [| CRC-32]`. */
+    private fun onFetchData(value: ByteArray) {
+        trace += "fetch data"
+        if (value.size != 1) violations += "fetch data command of ${value.size} bytes"
+        val range = fetchRange
+        if (range == null || !fetchAnnounced) {
+            violations += "fetch data without announced data"
+            return
+        }
+        if (ZeppOsGatt.ACTIVITY_DATA !in enabled) violations += "fetch data without activity-data notifications"
+        if (silentAfterFetchData) return
+        val data = if (announceWithoutData) ByteArray(0) else {
+            range.fold(ByteArray(0)) { acc, i -> acc + activityRecords[i] } + ByteArray(extraFetchBytes)
+        }
+        val perPacket = mtu - 3 - 1
+        var index = 0
+        var offset = 0
+        while (offset < data.size) {
+            val counter = if (index == badCounterAtPacket) index + 7 else index
+            val end = minOf(data.size, offset + perPacket)
+            notify(ZeppOsGatt.ACTIVITY_DATA, byteArrayOf(counter.toByte()) + data.copyOfRange(offset, end))
+            offset = end
+            index++
+        }
+        val end = ByteWriter().u8(0x10).u8(0x02).u8(fetchEndStatus)
+        if (sendFetchCrc) end.u32le(Crc.crc32(data) xor if (wrongFetchCrc) 1L else 0L)
+        notify(ZeppOsGatt.FETCH_CONTROL, end.toByteArray())
+    }
+
+    /** `03 | 01` (the watch may drop the round) or `03 | 09` (keep it); answers `10 03 01`. */
+    private fun onFetchAck(value: ByteArray) {
+        trace += "fetch ack"
+        val ack = if (value.size == 2) value[1].toInt() and 0xFF else -1
+        if (ack != ZeppOsFetch.ACK_DROP && ack != ZeppOsFetch.ACK_KEEP) violations += "fetch ack of ${value.size} bytes"
+        fetchAcks += ack
+        val range = fetchRange
+        if (ack == ZeppOsFetch.ACK_DROP && range != null && fetchAnnounced) {
+            droppedThrough = activityStartEpochSec + 60L * range.last
+        }
+        fetchRange = null
+        fetchAnnounced = false
+        notify(ZeppOsGatt.FETCH_CONTROL, byteArrayOf(0x10, 0x03, 0x01))
     }
 
     private suspend fun onPhoneChunk(chunk: ByteArray) {
@@ -526,6 +685,15 @@ class SimulatedZeppOsWatch(
 
     suspend fun sendRawChunk(bytes: ByteArray) = notify(ZeppOsGatt.CHUNKED_READ, bytes)
 
+    /** Whether the phone has notifications of [characteristic] turned on. */
+    fun isNotifying(characteristic: UUID): Boolean = characteristic in enabled
+
+    /** Forgets the start commands and acknowledgements recorded so far. */
+    fun resetFetchLog() {
+        fetchStarts.clear()
+        fetchAcks.clear()
+    }
+
     fun changeLinkMtu(newMtu: Int) {
         mtu = newMtu
     }
@@ -534,5 +702,24 @@ class SimulatedZeppOsWatch(
         if (_state.value != LinkState.CONNECTED || characteristic !in enabled) return
         val service = if (characteristic == ZeppOsGatt.HEART_RATE_MEASUREMENT) heartRateService else feE0
         out.trySend(GattNotification(CharacteristicRef(service, characteristic), bytes))
+    }
+
+    companion object {
+        /** No heart-rate reading in a minute (GB keeps 255, a value outside its valid range). */
+        const val NO_HEART_RATE = 0xFF
+
+        /**
+         * One minute as Zepp OS sends it: kind, intensity, steps, heart rate, an unknown byte, sleep,
+         * deep sleep, REM (FetchActivityOperation.java:149-160).
+         */
+        fun minuteRecord(
+            kind: Int,
+            intensity: Int = 0,
+            steps: Int = 0,
+            heartRate: Int = NO_HEART_RATE,
+            sleep: Int = 0,
+            deep: Int = 0,
+            rem: Int = 0,
+        ): ByteArray = byteArrayOf(kind.toByte(), intensity.toByte(), steps.toByte(), heartRate.toByte(), 0, sleep.toByte(), deep.toByte(), rem.toByte())
     }
 }

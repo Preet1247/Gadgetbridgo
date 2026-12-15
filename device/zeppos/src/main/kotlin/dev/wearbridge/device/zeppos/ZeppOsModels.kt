@@ -59,6 +59,7 @@ object ZeppOsModels {
         Capability.NOTIFICATIONS, Capability.NOTIFICATION_DISMISS, Capability.CALL_NOTIFICATIONS,
         Capability.ALARMS, Capability.HEART_RATE_REALTIME, Capability.STEPS,
         Capability.MUSIC_CONTROL, Capability.FIND_DEVICE, Capability.FIND_PHONE,
+        Capability.ACTIVITY_SYNC, Capability.SLEEP,
     )
 
     fun namePattern(bluetoothName: String): Regex =

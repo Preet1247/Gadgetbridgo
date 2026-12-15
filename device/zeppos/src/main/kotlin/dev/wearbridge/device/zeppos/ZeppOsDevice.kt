@@ -1,5 +1,9 @@
 package dev.wearbridge.device.zeppos
 
+import dev.wearbridge.core.model.ActivityData
+import dev.wearbridge.core.model.ActivitySyncFeature
+import dev.wearbridge.core.model.ActivitySyncProgress
+import dev.wearbridge.core.model.ActivitySyncResult
 import dev.wearbridge.core.model.Alarm
 import dev.wearbridge.core.model.AlarmFeature
 import dev.wearbridge.core.model.BatteryInfo
@@ -31,6 +35,9 @@ import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.core.protocol.engine.OperationTimeoutException
 import dev.wearbridge.core.protocol.engine.PendingRequests
 import dev.wearbridge.core.protocol.transport.LinkState
+import dev.wearbridge.device.zeppos.activity.FetchEvent
+import dev.wearbridge.device.zeppos.activity.ZeppOsActivityFetcher
+import dev.wearbridge.device.zeppos.activity.ZeppOsFetchIo
 import dev.wearbridge.device.zeppos.auth.ZeppOsAuth
 import dev.wearbridge.device.zeppos.crypto.B163
 import dev.wearbridge.device.zeppos.services.ZeppOsAlarms
@@ -52,7 +59,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -120,6 +131,12 @@ class ZeppOsDevice(
     private var dispatcher: Job? = null
     private var linkWatcher: Job? = null
     private var heartRateKeepAlive: Job? = null
+
+    /** One activity sync at a time; [fetchEvents] receives fetch notifications while one runs. */
+    private val syncLock = Mutex()
+
+    @Volatile
+    private var fetchEvents: Channel<FetchEvent>? = null
 
     @Volatile
     private var notificationCaps = ZeppOsNotifications.Capabilities.UNKNOWN
@@ -308,6 +325,8 @@ class ZeppOsDevice(
                     // 0 means "no reading"; the range matches the Xiaomi driver's.
                     ZeppOsHeartRate.parseMeasurement(inbound.value)?.takeIf { it in 25..250 }?.let { emit(DeviceEvent.RealtimeHeartRate(it)) }
                 is ZeppOsInbound.Message -> onMessage(ch, inbound.endpoint, inbound.payload)
+                is ZeppOsInbound.FetchControl -> forwardFetch(FetchEvent.Control(inbound.value))
+                is ZeppOsInbound.ActivityData -> forwardFetch(FetchEvent.Data(inbound.value))
             }
         } catch (e: CancellationException) {
             throw e
@@ -315,6 +334,11 @@ class ZeppOsDevice(
             val ep = (inbound as? ZeppOsInbound.Message)?.endpoint
             internal("Dropped message${ep?.let { " for " + ZeppOsChannel.channelName(it) } ?: ""} (${e.javaClass.simpleName})", error = true)
         }
+    }
+
+    /** GB ignores activity data when no fetch is running (AbstractFetchOperation.java:179-183). */
+    private fun forwardFetch(event: FetchEvent) {
+        if (fetchEvents?.trySend(event)?.isSuccess != true) internal("Fetch notification outside an activity sync ignored")
     }
 
     private suspend fun onMessage(ch: ZeppOsChannel, endpoint: Int, payload: ByteArray) {
@@ -496,6 +520,43 @@ class ZeppOsDevice(
             ready().send(ZeppOsEndpoints.FIND_DEVICE, ZeppOsFindDevice.findPhoneStopped, "phone found")
     }
 
+    private val activitySync = object : ActivitySyncFeature {
+        /**
+         * [keepUnimportedFiles] changes nothing here: data WearBridge cannot read is always left on the
+         * watch ("keep" acknowledgement), as GB does (see [ZeppOsActivityFetcher]).
+         */
+        override suspend fun syncActivity(
+            onProgress: (ActivitySyncProgress) -> Unit,
+            onFile: suspend (ActivityData) -> Unit,
+            keepUnimportedFiles: Boolean,
+        ): ActivitySyncResult = syncLock.withLock {
+            val ch = ready()
+            val events = Channel<FetchEvent>(Channel.UNLIMITED)
+            fetchEvents = events
+            val io = object : ZeppOsFetchIo {
+                override suspend fun setNotifications(control: Boolean, data: Boolean) {
+                    ch.setNotifications(ZeppOsGatt.FETCH_CONTROL, control)
+                    ch.setNotifications(ZeppOsGatt.ACTIVITY_DATA, data)
+                }
+
+                // The start command carries the time the history starts: personal, not shown in the log.
+                override suspend fun writeControl(value: ByteArray, description: String) {
+                    ch.writeCharacteristic(ZeppOsGatt.FETCH_CONTROL, value, description, Sensitivity.PERSONAL)
+                }
+
+                override val events: ReceiveChannel<FetchEvent> = events
+            }
+            try {
+                ZeppOsActivityFetcher(address, io, deps.state, deps.clock, deps.zone, { s, e -> internal(s, e) }).run(onProgress, onFile)
+            } finally {
+                fetchEvents = null
+                events.close()
+                // GB turns both notifications off when a fetch ends (AbstractFetchOperation.java:76-82).
+                withContext(NonCancellable) { runCatching { io.setNotifications(control = false, data = false) } }
+            }
+        }
+    }
+
     private val features: Map<KClass<out DeviceFeature>, Pair<Capability, DeviceFeature>> = mapOf(
         TimeSyncFeature::class to (Capability.TIME_SYNC to timeSync),
         NotificationFeature::class to (Capability.NOTIFICATIONS to notifications),
@@ -505,6 +566,7 @@ class ZeppOsDevice(
         MusicFeature::class to (Capability.MUSIC_CONTROL to music),
         FindDeviceFeature::class to (Capability.FIND_DEVICE to find),
         FindPhoneFeature::class to (Capability.FIND_PHONE to findPhone),
+        ActivitySyncFeature::class to (Capability.ACTIVITY_SYNC to activitySync),
     )
 
     @Suppress("UNCHECKED_CAST")
@@ -527,9 +589,18 @@ class ZeppOsDevice(
          * characteristic) the watch has. Device information needs neither.
          */
         internal fun capabilitiesFor(modelCaps: Set<Capability>, endpoints: Set<Int>, ch: ZeppOsChannel): Set<Capability> =
-            capabilitiesFor(modelCaps, endpoints, ch.has(ZeppOsGatt.CURRENT_TIME), ch.has(ZeppOsGatt.HEART_RATE_MEASUREMENT))
+            capabilitiesFor(
+                modelCaps, endpoints, ch.has(ZeppOsGatt.CURRENT_TIME), ch.has(ZeppOsGatt.HEART_RATE_MEASUREMENT),
+                hasFetch = ch.has(ZeppOsGatt.FETCH_CONTROL) && ch.has(ZeppOsGatt.ACTIVITY_DATA),
+            )
 
-        internal fun capabilitiesFor(modelCaps: Set<Capability>, endpoints: Set<Int>, hasTime: Boolean, hasHeartRate: Boolean): Set<Capability> =
+        internal fun capabilitiesFor(
+            modelCaps: Set<Capability>,
+            endpoints: Set<Int>,
+            hasTime: Boolean,
+            hasHeartRate: Boolean,
+            hasFetch: Boolean = false,
+        ): Set<Capability> =
             modelCaps.filterTo(LinkedHashSet()) { cap ->
                 when (cap) {
                     Capability.DEVICE_INFO -> true
@@ -542,6 +613,8 @@ class ZeppOsDevice(
                     Capability.STEPS -> ZeppOsEndpoints.STEPS in endpoints
                     Capability.MUSIC_CONTROL -> ZeppOsEndpoints.MUSIC in endpoints
                     Capability.FIND_DEVICE, Capability.FIND_PHONE -> ZeppOsEndpoints.FIND_DEVICE in endpoints
+                    // History comes over the fetch characteristics, not over a listed service.
+                    Capability.ACTIVITY_SYNC, Capability.SLEEP -> hasFetch
                     else -> false
                 }
             }

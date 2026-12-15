@@ -609,8 +609,8 @@ steps messages of the wrong length are refused (GB logs and drops them); music s
 position as 0 and leaves out an unknown duration (GB sends 0xFFFF for both) and caps values past
 16 bits instead of wrapping.
 
-Not read yet: weather, activity fetch, device settings
-(config service). Model detection: GB matches Zepp OS models by Bluetooth name per coordinator.
+Not read yet: weather, device settings (config service). *Superseded (until 2026-12-15): "Not
+read yet: weather, activity fetch, device settings"; the activity fetch is in B1.4.* Model detection: GB matches Zepp OS models by Bluetooth name per coordinator.
 *Superseded: "the list was not extracted"; it is in `ZeppOsModels.kt` (21 models).*
 
 ### B1.3 Zepp OS driver in WearBridge (`ZeppOsDevice`, 2026-12-14)
@@ -625,7 +625,7 @@ sequence of B1.2 and the services. Tested against `SimulatedZeppOsWatch` only (2
 | Notifications | Only `0x0017` at connection; `0x2A37` while live heart rate runs. | `Z/ZeppOsSupport.java:801-811`; `H/HuamiSupport.java:1620-1628` | CONFIRMED-SOURCE |
 | Order | Key exchange, proof, time (`0x2A2B`), device information reads, MTU request, battery request, services list, then the notification capabilities request. | `InitOperation2021.java:181-197`; `Z/ZeppOsSupport.java:1157-1197, 1209-1250`; `Z/services/ZeppOsNotificationService.java:105-107` | CONFIRMED-SOURCE |
 | Ready | After the services list arrives (10 s timeout). GB is ready once it has *requested* the list. | `InitOperation2021.java:192-193` | deliberate difference (ZEPP-5) |
-| Capabilities | Model capabilities that the watch's list (and its characteristics) back: battery `0x0029`, notifications and calls `0x001e`, alarms `0x000f`, live heart rate `0x001d` and `0x2A37`, steps `0x0016`, music `0x001b`, find device and phone `0x001a`, time `0x2A2B`. | "services the watch does not list are not used" (B1.2) | CONFIRMED-SOURCE (GB's per-service initialisation); the mapping is WearBridge's |
+| Capabilities | Model capabilities that the watch's list (and its characteristics) back: battery `0x0029`, notifications and calls `0x001e`, alarms `0x000f`, live heart rate `0x001d` and `0x2A37`, steps `0x0016`, music `0x001b`, find device and phone `0x001a`, time `0x2A2B`; activity and sleep history the fetch characteristics `…0004` and `…0005` (B1.4, since 2026-12-15). | "services the watch does not list are not used" (B1.2) | CONFIRMED-SOURCE (GB's per-service initialisation); the mapping is WearBridge's |
 | Encryption | Per the list; flag values other than 0 and 1 count as unencrypted. Before the list everything is in clear; every connection starts with an empty set (GB keeps the previous connection's flags). | `Z/ZeppOsSupport.java:1127-1131`; `ZeppOsServicesService.java:86` | CONFIRMED-SOURCE; reset per connection is WearBridge's (ZEPP-3) |
 | Chunk size | The smaller of the MTU the watch announces (`02 \| mtu-3` on `0x0015`, values under 23 ignored) and the one Android reports. GB takes whichever came last, and on reconnection requests the previous MTU. | `Z/ZeppOsSupport.java:1536-1551`; `H/HuamiSupport.java:2174-2179, 4186-4192, 4249-4263` | CONFIRMED-SOURCE; the minimum is WearBridge's (ZEPP-4) |
 | Acks | A chunk that asks for one is acknowledged on `0x0017`; the watch's acks are logged and ignored. | `H/HuamiSupport.java:2519-2535` | CONFIRMED-SOURCE |
@@ -636,6 +636,44 @@ sequence of B1.2 and the services. Tested against `SimulatedZeppOsWatch` only (2
 | Logging | Auth endpoint SECRET; services list, connection and battery PUBLIC; every other endpoint and `0x2A37` PERSONAL. | – | WearBridge policy |
 | Time characteristic location | Found in whichever of GB's services has `0x2A2B`; the simulator puts it in FEE0 and a decoy in 1805 that must not be used. | GB looks only in its registered services | placement INFERRED (ZEPP-4) |
 
+
+### B1.4 Zepp OS activity history fetch (`ZeppOsActivityFetcher`, 2026-12-15)
+
+Sources: `S/huami/operations/fetch/AbstractFetchOperation.java` (AFO),
+`AbstractRepeatingFetchOperation.java` (ARFO), `FetchActivityOperation.java` (FAO), with
+`J/devices/huami/HuamiService.java` (HS) and `Z/ZeppOsSupport.java` (ZS). Implemented in
+`device/zeppos/.../activity/` from these, not translated. Tested against `SimulatedZeppOsWatch`
+only.
+
+| Field | Description |
+|---|---|
+| Device | The 21 Zepp OS models (`ZeppOsSupport` extends `HuamiSupport`, so it uses the Huami fetch operations). CONFIRMED-SOURCE |
+| Protocol | BLE GATT, outside the chunked transport. CONFIRMED-SOURCE |
+| Service UUID | Not named by GB: it finds both characteristics by UUID among its registered services (AFO:100-103). WearBridge does the same; the simulator puts them in `FEE0` (INFERRED). |
+| Characteristic UUID | Control `00000004-0000-3512-2118-0009af100700` (write, notify; HS:44); data `00000005-0000-3512-2118-0009af100700` (notify; HS:45). CONFIRMED-SOURCE |
+| Direction | Commands to `…0004`; answers on `…0004`; data on `…0005`. CONFIRMED-SOURCE |
+| Command | `01` start date (HS:224), `02` fetch data (HS:118), `03` acknowledge (HS:122); type `01` activity (`S/huami/operations/fetch/HuamiFetchDataType.java:20`). CONFIRMED-SOURCE |
+| Payload | Start: `01 \| type \| u16 LE year \| month \| day \| hour \| minute \| second \| tz`, local time, seconds 0 by default (GB's "truncate" preference, `HuamiSupport.java:4274-4279`; ZS:760-769), tz = UTC offset incl. DST in quarter hours, signed (`BLETypeConversions.java:159-178, 346-352`). Data packets: `counter \| data`, counter from 0, +1 per packet (AFO:185-193). Data: 8 bytes per minute from the start answer's time, one minute apart: kind, intensity, steps, heart rate, unknown, sleep, deep sleep, REM (FAO:149-160; ZS:1258-1260). CONFIRMED-SOURCE |
+| Authentication | None of its own; runs on the authenticated connection. CONFIRMED-SOURCE (no auth step in AFO) |
+| Response | Start answer `10 01 \| status \| u32 LE length \| time (8 bytes)`, 15 bytes, or 16 ending in 0 on the Mi Band 7 (AFO:238-250); length 0 = nothing new, acknowledged with keep (AFO:259-264). End `10 02 \| status [\| u32 LE CRC-32]`, 3 or 7 bytes (AFO:285-296). Acknowledgement `03 01` (drop) or `03 09` (keep), answered by `10 03 …` (AFO:322-331, 228-231). CONFIRMED-SOURCE |
+| Timeout | GB: none. WearBridge: 15 s per answer or packet, then the sync fails (`ConnectionError.Timeout`) without an acknowledgement. WearBridge choice |
+| Reliability | CONFIRMED-SOURCE for the messages; simulator-tested; no capture. Experimental until a hardware test. |
+
+| Topic | WearBridge | GB evidence | Label |
+|---|---|---|---|
+| Where a sync starts | Cursor per device (`zeppos_activity_cursor` in `DeviceStateStore`, ADR-016); 100 days back on the first sync | ARFO:87-88 (cursor = last minute + 1 min); AFO:355-371 (per-device preference, 100 days) | CONFIRMED-SOURCE |
+| Rounds | Up to 6 per sync; stop when a round reaches the present or covered no time | ARFO:99-118 | CONFIRMED-SOURCE |
+| Order | Store the minutes, move the cursor, then acknowledge | ARFO:81-88 before AFO:310-314 | CONFIRMED-SOURCE |
+| Notifications | Control on and data off before the start; data on before `02`; both off at the end | AFO:101-104, 274-276, 76-82 | CONFIRMED-SOURCE |
+| CRC | Logged (matches / does not match), not enforced | FAO:133-138: "Checksum not implemented for activity data, assuming it's valid" | CONFIRMED-SOURCE (ZEPP-11) |
+| Bad counter | Round refused, acknowledged with keep | AFO:185-193 sets `operationValid = false`; AFO:310-314 then acknowledges with keep | CONFIRMED-SOURCE |
+| Size not whole minutes | Round refused, acknowledged with keep | FAO:68-71 fails the round | CONFIRMED-SOURCE |
+| Announced but empty | Acknowledged with keep, counted failed | GB: ARFO:71-73 returns success, so it acknowledges with drop | deliberate difference |
+| Start answer length | Exactly 15, or 16 ending in 0 | AFO:246 reads `value[15]` of a shorter answer and accepts 17+ bytes whose byte 15 is 0, against its own comment | deliberate difference (GB bug) |
+| Refused start or end | Round failed, no acknowledgement | AFO:239-243, 286-290 end the operation | CONFIRMED-SOURCE |
+| Heart rate | Kept when 10-250 | `HeartRateUtils.java:24-25, 66-68` | CONFIRMED-SOURCE |
+| Sleep | Kind 120 = asleep; runs of consecutive minutes become a session without stages | `HuamiExtendedSampleProvider.java:37`; stages guessed at :91-106 with "arbitrary" thresholds, not copied | CONFIRMED-SOURCE; no stages is WearBridge's choice (ZEPP-10) |
+| Logging | Start command, answers and data `PERSONAL`; data packets by size only | – | WearBridge policy |
 
 ## B2. Huawei / Honor
 

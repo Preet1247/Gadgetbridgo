@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-14 (Zepp OS driver; first green Android CI build)_
+_Last updated: 2026-12-15 (Zepp OS activity and sleep history)_
 
 ## Summary
 
@@ -9,7 +9,8 @@ tested pure-Kotlin protocol core with two drivers. Xiaomi over SPP and BLE (21 m
 authentication, notifications, calls, alarms, music, find device and phone, realtime heart rate,
 and activity and sleep history sync. Zepp OS over BLE (21 Amazfit / Mi Band 7 models, since
 2026-12-14): authentication, battery, time, notifications, calls, alarms, live heart rate and steps,
-music, find device and phone, with no history yet. All of it is verified against simulators and
+music, find device and phone, and since 2026-12-15 activity and sleep history (sleep without
+stages). All of it is verified against simulators and
 independent crypto vectors, not hardware.
 The Android app (Compose UI, Bluetooth links, storage, services) builds in CI: unit tests, lint
 and debug and release APKs pass (first green run 2026-12-14). Every high and medium audit finding
@@ -44,6 +45,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Xiaomi BLE transport for the 9 BLE-only models (worker W2, reviewed by the lead: GB citations and UUIDs re-checked, code read in full); app credential entry for the user ID and bonding of BLE models | 53 driver tests against a new BLE simulator, 5 new app tests |
 | Xiaomi activity and sleep history sync (daily details v1–4, sleep stages v2, sleep details v0–4 since 2026-12-14) | 44 driver tests (sync, transfer, parsers, file ids) + fuzzing + 6 DeviceManager tests |
 | Robustness against malformed watch input (audit H1, M4) | 5 tests, including 800 random commands over SPP v1 and v2 |
+| Zepp OS activity and sleep history (2026-12-15): GB's Huami fetch on `…0004`/`…0005`, rounds, cursor in a new `DeviceStateStore` (ADR-016, DataStore in the app, cleared on forget), acknowledgement after storing, sleep without stages; simulator fetch with fault injection | 26 tests (`ZeppOsFetchTest` 10, `ZeppOsActivitySyncTest` 16), twelve deliberate breakages caught; 1 Robolectric store test (CI) |
 | Zepp OS driver (`ZeppOsDevice`, `ZeppOsChannel`) over `GattLink`: GB's connection order, capabilities from the services list (ADR-015), per-endpoint encryption, MTU handling, battery, time, notifications, calls, alarms, live heart rate and steps, music, find device and phone; `SimulatedZeppOsWatch`; app key entry; models `SIMULATOR_TESTED` | 28 end-to-end tests against the simulator (three deliberate breakages each caught), 1 app test |
 | Zepp OS protocol core (`device/zeppos`): chunked transport and encryption, B-163 key exchange, auth messages; codecs for services list, connection, battery, time, find device, notifications, calls, alarms, live heart rate, steps and music; model table | 45 tests against OpenSSL and Python vectors and hand-assembled bytes; no driver, no device |
 | Parser fuzz tests: every parser that reads watch data, seeded random input | 10 tests, about 40,000 inputs; found and fixed audit L21 (a decades-long night from a corrupt sleep header) |
@@ -75,14 +77,14 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 4. Hardware check of the Xiaomi BLE path: MTU, bonding (BLE-6), the encrypted-set handshake at low MTU (BLE-2), `AndroidGattLink` with `autoConnect = false`.
 5. More activity file types (daily summary, manual samples, workouts). *Sleep details done 2026-12-14.* ~~A "keep unparsed files on the watch" setting~~ done 2026-12-14.
 6. Compose UI tests; battery and performance measurement.
-7. ~~Zepp OS driver~~ done 2026-12-14. Next for Zepp OS: hardware check (ZEPP-3/4/9), then activity and sleep history (ZEPP-1).
+7. ~~Zepp OS driver~~ done 2026-12-14; ~~activity and sleep history~~ done 2026-12-15 (simulator-tested). Next for Zepp OS: hardware check (ZEPP-3/4/9/11), then sleep stages from a capture (ZEPP-10) and more fetch types (workouts, SpO2, stress).
 8. ~~Pin CI actions to commit SHAs (I11)~~ done 2026-12-14.
 
 ## Test results
 
 | Suite | Result |
 |---|---|
-| JVM (`jvmTests`) | 231 / 231 passed (217 in CI so far) |
+| JVM (`jvmTests`) | 257 / 257 passed (231 in CI so far) |
 | App unit tests (JVM harness) | 44 / 44 passed |
 | Android unit tests in CI (app + Robolectric storage) | 48 / 48 passed (run 49380661739) |
 | Lint, APK assembly, no-INTERNET check (CI) | passed; lint 0 errors, 5 warnings reviewed |
@@ -122,3 +124,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | Zepp OS driver: `ZeppOsDevice` and `ZeppOsChannel`, `SimulatedZeppOsWatch`, 28 end-to-end tests; the 21 Zepp OS models are `SIMULATOR_TESTED` (ADR-015, KNOWN_LIMITATIONS ZEPP-1 to ZEPP-9). JVM 216/216, app 43/43. Doc correction #19 (GB does not request an MTU on a Huami announcement). |
 | 2026-12-14 | CI green for the Zepp OS driver (run 49380661739). First lint report reviewed; Room schema v1 committed (L20). Setting to keep unreadable Xiaomi activity files on the watch. JVM 217/217, app 44/44. |
 | 2026-12-14 | CI actions pinned to SHAs (I11 fixed) and the Room schema check made strict; both green in CI. Xiaomi sleep-details files imported (simulator-tested). |
+| 2026-12-15 | Zepp OS activity and sleep history (task ZEPP-1, part): fetch codec, fetcher, simulator support, `DeviceStateStore` and its DataStore implementation; docs B1.4, ADR-016, ZEPP-10 to ZEPP-12, RE report #21-22. JVM 257/257, app harness 44/44. |

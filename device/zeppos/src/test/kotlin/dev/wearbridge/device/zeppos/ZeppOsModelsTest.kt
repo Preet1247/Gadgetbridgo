@@ -33,8 +33,11 @@ class ZeppOsModelsTest {
             assertTrue(m.requiresAuthKey, m.id)
             assertTrue(m.bondBeforeConnect, m.id)
         }
+        // Activity history (minutes with steps and heart rate, sleep without stages) is fetched.
+        assertTrue(Capability.ACTIVITY_SYNC in ZeppOsModels.CAPABILITIES)
+        assertTrue(Capability.SLEEP in ZeppOsModels.CAPABILITIES)
         // Nothing the driver does not implement is claimed.
-        for (c in listOf(Capability.ACTIVITY_SYNC, Capability.SLEEP, Capability.WORKOUTS, Capability.WEATHER, Capability.HEART_RATE, Capability.DEVICE_SETTINGS)) {
+        for (c in listOf(Capability.WORKOUTS, Capability.WEATHER, Capability.HEART_RATE, Capability.DEVICE_SETTINGS)) {
             assertFalse(c in ZeppOsModels.CAPABILITIES, c.name)
         }
     }

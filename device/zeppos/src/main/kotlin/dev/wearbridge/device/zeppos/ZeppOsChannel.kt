@@ -39,6 +39,12 @@ sealed interface ZeppOsInbound {
 
     /** A Heart Rate Measurement (0x2A37) notification. */
     class HeartRateMeasurement(val value: ByteArray) : ZeppOsInbound
+
+    /** A notification of the activity fetch control characteristic (0004). */
+    class FetchControl(val value: ByteArray) : ZeppOsInbound
+
+    /** A packet of activity history (0005): a counter byte, then data. */
+    class ActivityData(val value: ByteArray) : ZeppOsInbound
 }
 
 /**
@@ -136,10 +142,17 @@ class ZeppOsChannel(
     }
 
     /** Writes a characteristic of the supported services; false when the watch does not have it. */
-    suspend fun writeCharacteristic(uuid: UUID, value: ByteArray, description: String): Boolean {
+    suspend fun writeCharacteristic(uuid: UUID, value: ByteArray, description: String, sensitivity: Sensitivity = Sensitivity.PUBLIC): Boolean {
         val (ref, info) = characteristics[uuid] ?: return false
         link.write(ref, value, typeFor(info))
-        log.log(ProtocolEvent(clock(), link.address, Direction.TX, "gatt", description, value.size, Sensitivity.PUBLIC, value))
+        log.log(ProtocolEvent(clock(), link.address, Direction.TX, "gatt", description, value.size, sensitivity, value))
+        return true
+    }
+
+    /** Turns notifications of [uuid] on or off; false when the watch has no such characteristic. */
+    suspend fun setNotifications(uuid: UUID, enabled: Boolean): Boolean {
+        val (ref, info) = characteristics[uuid] ?: return false
+        link.setNotifications(ref, enabled, indicate = !info.canNotify && info.canIndicate)
         return true
     }
 
@@ -205,6 +218,15 @@ class ZeppOsChannel(
             ZeppOsGatt.HEART_RATE_MEASUREMENT -> {
                 log.log(ProtocolEvent(clock(), link.address, Direction.RX, "heart rate", "measurement", n.value.size, Sensitivity.PERSONAL))
                 _inbound.emit(ZeppOsInbound.HeartRateMeasurement(n.value))
+            }
+            // Fetch answers carry the time the user's data starts and its size: personal, no payload logged.
+            ZeppOsGatt.FETCH_CONTROL -> {
+                log.log(ProtocolEvent(clock(), link.address, Direction.RX, "fetch", "control", n.value.size, Sensitivity.PERSONAL))
+                _inbound.emit(ZeppOsInbound.FetchControl(n.value))
+            }
+            ZeppOsGatt.ACTIVITY_DATA -> {
+                log.log(ProtocolEvent(clock(), link.address, Direction.RX, "fetch", "activity data", n.value.size, Sensitivity.PERSONAL))
+                _inbound.emit(ZeppOsInbound.ActivityData(n.value))
             }
             else -> internal("Notification from ${n.ref} ignored")
         }

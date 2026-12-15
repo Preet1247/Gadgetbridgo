@@ -2,6 +2,8 @@ package dev.wearbridge.core.protocol.driver
 
 import dev.wearbridge.core.model.DeviceFamily
 import dev.wearbridge.core.model.DeviceModel
+import dev.wearbridge.core.model.DeviceStateStore
+import dev.wearbridge.core.model.InMemoryDeviceStateStore
 import dev.wearbridge.core.model.ProtocolLogSink
 import dev.wearbridge.core.model.ScanCandidate
 import dev.wearbridge.core.model.SecretProvider
@@ -25,6 +27,7 @@ class DriverDependencies(
     val log: ProtocolLogSink,
     val clock: () -> Long = System::currentTimeMillis,
     val zone: () -> java.time.ZoneId = java.time.ZoneId::systemDefault,
+    val state: DeviceStateStore = InMemoryDeviceStateStore(),
 )
 
 /** Registry of all drivers compiled into the app. */

@@ -32,6 +32,12 @@ object ZeppOsGatt {
 
     val CHUNKED_WRITE: UUID = huami("0016")
     val CHUNKED_READ: UUID = huami("0017")
+
+    /** Activity fetch control (HuamiService.java:44, UUID_UNKNOWN_CHARACTERISTIC4). */
+    val FETCH_CONTROL: UUID = huami("0004")
+
+    /** Activity fetch data (HuamiService.java:45, UUID_CHARACTERISTIC_5_ACTIVITY_DATA). */
+    val ACTIVITY_DATA: UUID = huami("0005")
     val CURRENT_TIME: UUID = BluetoothUuids.fromShort(0x2A2B)
     val HEART_RATE_MEASUREMENT: UUID = BluetoothUuids.fromShort(0x2A37)
 
