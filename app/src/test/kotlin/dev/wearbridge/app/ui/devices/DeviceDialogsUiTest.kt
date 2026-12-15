@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -41,6 +42,14 @@ import kotlin.test.assertNotNull
 
 /** A password field (set by the password keyboard type, whether or not the text is shown). */
 private val PASSWORD = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
+
+/**
+ * What the field displays: EditableText is the visually transformed text (masked while hidden).
+ * `hasText` also matches InputText, the raw text, so it cannot tell hidden from shown.
+ */
+private fun displays(part: String) = SemanticsMatcher("EditableText contains '$part'") { node ->
+    node.config.getOrNull(SemanticsProperties.EditableText)?.text?.contains(part) == true
+}
 
 /**
  * Declares the empty activity the compose rule launches. The usual way is the `ui-test-manifest`
@@ -85,11 +94,11 @@ class DeviceDialogsUiTest {
         compose.onNode(hasText("Pair") and hasClickAction()).assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput(" 00112233445566778899aabbccddeeff ")
         // Hidden by default: the field shows its masked text (EditableText is the transformed text).
-        compose.onNode(hasSetTextAction()).assert(PASSWORD).assert(!hasText("00112233", substring = true))
+        compose.onNode(hasSetTextAction()).assert(PASSWORD).assert(!displays("00112233"))
         compose.onNode(hasText("Pair") and hasClickAction()).assertIsEnabled().performClick()
         assertEquals("00112233445566778899aabbccddeeff", paired)
         compose.onNodeWithText("Show").performClick()
-        compose.onNode(hasSetTextAction()).assert(hasText("00112233", substring = true))
+        compose.onNode(hasSetTextAction()).assert(displays("00112233"))
         compose.onNodeWithText("Hide").assertExists()
     }
 
@@ -159,7 +168,7 @@ class DeviceDialogsUiTest {
         }
         compose.onNodeWithText("Replace authentication key", substring = true, ignoreCase = true).assertExists()
         compose.onNode(hasSetTextAction()).performTextInput("1234")
-        compose.onNode(hasSetTextAction()).assert(PASSWORD).assert(!hasText("1234", substring = true))
+        compose.onNode(hasSetTextAction()).assert(PASSWORD).assert(!displays("1234"))
         compose.onNodeWithText("Save").performClick()
         compose.onNodeWithText("Not a valid key").assertExists()
         assertEquals(listOf("1234"), saved)
