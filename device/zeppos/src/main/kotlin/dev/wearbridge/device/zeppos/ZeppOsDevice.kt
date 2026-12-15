@@ -614,7 +614,7 @@ class ZeppOsDevice(
                     Capability.MUSIC_CONTROL -> ZeppOsEndpoints.MUSIC in endpoints
                     Capability.FIND_DEVICE, Capability.FIND_PHONE -> ZeppOsEndpoints.FIND_DEVICE in endpoints
                     // History comes over the fetch characteristics, not over a listed service.
-                    Capability.ACTIVITY_SYNC, Capability.SLEEP -> hasFetch
+                    Capability.ACTIVITY_SYNC, Capability.SLEEP, Capability.SPO2, Capability.STRESS -> hasFetch
                     else -> false
                 }
             }

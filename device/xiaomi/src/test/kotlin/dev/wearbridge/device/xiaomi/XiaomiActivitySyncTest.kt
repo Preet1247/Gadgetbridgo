@@ -7,6 +7,8 @@ import dev.wearbridge.core.model.ActivitySyncProgress
 import dev.wearbridge.core.model.ConnectionError
 import dev.wearbridge.core.model.ConnectionState
 import dev.wearbridge.core.model.DeviceException
+import dev.wearbridge.core.model.HealthMeasurement
+import dev.wearbridge.core.model.MeasurementKind
 import dev.wearbridge.core.model.ProtocolEvent
 import dev.wearbridge.core.model.SecretProvider
 import dev.wearbridge.core.model.Sensitivity
@@ -49,8 +51,19 @@ class XiaomiActivitySyncTest {
     private val steps = List(minutes) { (it % 7) * 10 }
     private val heartRates = List(minutes) { if (it % 5 == 0) 0 else 60 + it % 30 }
 
+    /** SpO2 every 10 minutes (0 = none), stress every 15 minutes (255 = none). */
+    private val spo2 = List(minutes) { if (it % 10 == 0) 93 + it % 7 else 0 }
+    private val stress = List(minutes) { if (it % 15 == 0) 20 + it else 255 }
+
     /** 90 records of 8 bytes, 737 bytes in all: 12 parts of up to 64 bytes, so faults can hit mid-file. */
-    private val daily = SimulatedActivityFiles.dailyDetails(dayStart, version = 3, steps = steps, heartRates = heartRates)
+    private val daily = SimulatedActivityFiles.dailyDetails(dayStart, version = 3, steps = steps, heartRates = heartRates, spo2 = spo2, stress = stress)
+
+    private val expectedMeasurements = (0 until minutes).flatMap { i ->
+        listOfNotNull(
+            spo2[i].takeIf { it != 0 }?.let { HealthMeasurement(MeasurementKind.SPO2, dayStart + 60L * i, it) },
+            stress[i].takeIf { it != 255 }?.let { HealthMeasurement(MeasurementKind.STRESS, dayStart + 60L * i, it) },
+        )
+    }
     private val sleep = SimulatedActivityFiles.sleepStages(
         bed, wake, totalMinutes = 420, deep = 60, light = 300, rem = 60, awake = 30,
         stages = listOf(bed to 3, bed + 3600 to 2, bed + 7200 to 4, bed + 10_800 to 3),
@@ -102,6 +115,7 @@ class XiaomiActivitySyncTest {
             assertEquals(2, result.filesImported, tag)
             assertEquals(0, result.filesUnsupported + result.filesFailed, tag)
             assertEquals(expectedSamples.filter { it.steps != null || it.heartRateBpm != null }, result.data.samples, tag)
+            assertEquals(expectedMeasurements, result.data.measurements, tag)
             val night = result.data.sleep.single()
             assertEquals(bed, night.startEpochSec)
             assertEquals(wake, night.endEpochSec)

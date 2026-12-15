@@ -1,10 +1,13 @@
 package dev.wearbridge.app.devices
 
 import dev.wearbridge.core.model.ActivitySample
+import dev.wearbridge.core.model.HealthMeasurement
+import dev.wearbridge.core.model.MeasurementKind
 import dev.wearbridge.core.model.SleepSession
 import dev.wearbridge.core.model.SleepStage
 import dev.wearbridge.core.model.SleepStageSpan
 import dev.wearbridge.core.storage.HeartRateEntity
+import dev.wearbridge.core.storage.MeasurementEntity
 import dev.wearbridge.core.storage.SleepSpanEntity
 import java.time.LocalDate
 import java.time.ZoneId
@@ -30,6 +33,18 @@ class ActivityRowsTest {
         assertEquals(midnight, days[1].fromEpochSec)
         assertEquals(midnight + 86_400, days[1].toEpochSec)
         assertEquals(midnight - 86_400, days[0].fromEpochSec)
+    }
+
+    @Test
+    fun `measurement rows keep kind, value and the automatic flag`() {
+        val readings = listOf(
+            HealthMeasurement(MeasurementKind.SPO2, 100, 97, automatic = true),
+            HealthMeasurement(MeasurementKind.STRESS, 160, 42),
+        )
+        assertEquals(
+            listOf(MeasurementEntity(address, "SPO2", 100, 97, true), MeasurementEntity(address, "STRESS", 160, 42, null)),
+            ActivityRows.measurements(address, readings),
+        )
     }
 
     @Test

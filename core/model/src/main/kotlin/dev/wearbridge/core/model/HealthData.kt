@@ -36,6 +36,42 @@ data class SleepSession(
 
 data class HeartRateSample(val timestampEpochSec: Long, val bpm: Int)
 
+/** What a [HealthMeasurement] measures. */
+enum class MeasurementKind {
+    /** Blood oxygen saturation, percent (1..100). */
+    SPO2,
+
+    /** The wearable's stress score, 0..100 (0-39 relaxed, 40-59 mild, 60-79 moderate, 80-100 high, as GB labels it). */
+    STRESS,
+}
+
+/**
+ * A single reading that is not part of the per-minute activity sample, such as SpO2 or stress.
+ * [automatic] is true for readings the wearable took on its own, false for ones the user started,
+ * and null when the wearable does not say. Health data: never log values.
+ */
+data class HealthMeasurement(
+    val kind: MeasurementKind,
+    val timestampEpochSec: Long,
+    val value: Int,
+    val automatic: Boolean? = null,
+) {
+    init {
+        require(value in rangeOf(kind)) { "Measurement out of range" }
+    }
+
+    companion object {
+        /**
+         * The values WearBridge stores (a WearBridge rule, not a protocol fact: percent and the 0..100
+         * stress scale; drivers drop readings outside it).
+         */
+        fun rangeOf(kind: MeasurementKind): IntRange = when (kind) {
+            MeasurementKind.SPO2 -> 1..100
+            MeasurementKind.STRESS -> 0..100
+        }
+    }
+}
+
 data class Workout(
     val startEpochSec: Long,
     val endEpochSec: Long,
@@ -53,10 +89,12 @@ data class Workout(
 data class ActivityData(
     val samples: List<ActivitySample> = emptyList(),
     val sleep: List<SleepSession> = emptyList(),
+    val measurements: List<HealthMeasurement> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = samples.isEmpty() && sleep.isEmpty()
+    val isEmpty: Boolean get() = samples.isEmpty() && sleep.isEmpty() && measurements.isEmpty()
 
-    operator fun plus(other: ActivityData) = ActivityData(samples + other.samples, sleep + other.sleep)
+    operator fun plus(other: ActivityData) =
+        ActivityData(samples + other.samples, sleep + other.sleep, measurements + other.measurements)
 }
 
 /** Progress of an [ActivitySyncFeature.syncActivity] run; [filesTotal] is 0 until the list is known. */

@@ -13,6 +13,8 @@ import dev.wearbridge.core.model.Capability.MUSIC_CONTROL
 import dev.wearbridge.core.model.Capability.NOTIFICATIONS
 import dev.wearbridge.core.model.Capability.NOTIFICATION_DISMISS
 import dev.wearbridge.core.model.Capability.SLEEP
+import dev.wearbridge.core.model.Capability.SPO2
+import dev.wearbridge.core.model.Capability.STRESS
 import dev.wearbridge.core.model.Capability.STEPS
 import dev.wearbridge.core.model.Capability.TIME_SYNC
 import dev.wearbridge.core.model.DeviceFamily
@@ -33,12 +35,14 @@ object XiaomiModels {
 
     /**
      * Features implemented by WearBridge's Xiaomi driver, over SPP and BLE alike (the command layer is
-     * shared). ACTIVITY_SYNC imports per-minute steps and heart rate (daily details files) and SLEEP
-     * the sleep stages files; both are tested against the simulator only.
+     * shared). ACTIVITY_SYNC imports per-minute steps and heart rate (daily details files), SPO2 and
+     * STRESS the readings in daily details files of version 3 and later, and SLEEP the sleep stages
+     * and sleep details files; all are tested against the simulator only. GB claims SpO2 and stress
+     * for every Xiaomi model (XiaomiCoordinator.java:258-265) except the Mi Watch Lite.
      */
     private val SPP_CAPABILITIES: Set<Capability> = setOf(
         DEVICE_INFO, BATTERY, TIME_SYNC, NOTIFICATIONS, NOTIFICATION_DISMISS, CALL_NOTIFICATIONS,
-        ALARMS, HEART_RATE_REALTIME, STEPS, MUSIC_CONTROL, FIND_DEVICE, FIND_PHONE, ACTIVITY_SYNC, SLEEP,
+        ALARMS, HEART_RATE_REALTIME, STEPS, MUSIC_CONTROL, FIND_DEVICE, FIND_PHONE, ACTIVITY_SYNC, SLEEP, SPO2, STRESS,
     )
 
 
@@ -115,9 +119,9 @@ object XiaomiModels {
         ble("redmi_watch_2_lite", "Redmi Watch 2 Lite", "^Redmi Watch 2 Lite [A-Z0-9]{4}$", uuidSet = 1),
         ble("redmi_watch_2", "Redmi Watch 2", "^Redmi Watch 2 [A-Z0-9]{4}$", uuidSet = null),
         // MiWatchLiteCoordinator: supportsRealtimeData() = false (:66-69). Realtime stats carry both
-        // heart rate and steps, so both live capabilities are withheld.
+        // heart rate and steps, so both live capabilities are withheld. No SpO2 or stress (:56-64).
         ble("mi_watch_lite", "Mi Watch Lite", "^Mi Watch Lite_[A-Z0-9]{4}$", uuidSet = 2,
-            caps = SPP_CAPABILITIES - HEART_RATE_REALTIME - STEPS,
+            caps = SPP_CAPABILITIES - HEART_RATE_REALTIME - STEPS - SPO2 - STRESS,
             extra = "No live heart rate or steps (Gadgetbridge: no realtime data)."),
         ble("mi_watch_color_sport", "Mi Watch Color Sport", "^Mi ColorS [0-9A-Z]{4}$", uuidSet = 4),
     )

@@ -59,14 +59,22 @@ internal class NibbleGroupReader(private val header: ByteArray, private val read
 }
 
 /** One minute of the daily details file. Null = not recorded. Health data: never log values. */
-data class DailyDetailsRecord(val timestampEpochSec: Long, val steps: Int?, val heartRateBpm: Int?)
+data class DailyDetailsRecord(
+    val timestampEpochSec: Long,
+    val steps: Int?,
+    val heartRateBpm: Int?,
+    /** Raw SpO2 byte (version 3 and later). */
+    val spo2: Int? = null,
+    /** Raw stress byte (version 3 and later); 255, GB's "none", is already null here. */
+    val stress: Int? = null,
+)
 
 /**
  * ACTIVITY / ACTIVITY_DAILY / DETAILS files: one record per minute from the file id's timestamp.
  * GB: service/devices/xiaomi/activity/impl/DailyDetailsParser.java (CONFIRMED-SOURCE).
  *
- * Only steps and heart rate are extracted. Groups GB parses but does not store ("calories",
- * "energy", SpO2, stress, light, body momentum) and groups GB marks unknown are read past and
+ * Steps, heart rate, SpO2 and stress are extracted. Groups GB parses but does not store
+ * ("calories", "energy", light, body momentum) and groups GB marks unknown are read past and
  * ignored.
  */
 object DailyDetailsParser {
@@ -97,6 +105,8 @@ object DailyDetailsParser {
             groups.startRecord()
             var steps: Int? = null
             var heartRate: Int? = null
+            var spo2: Int? = null
+            var stress: Int? = null
             var extraEntry = false
 
             // Group 0, 16 bits: bit 15 unknown, bit 14 "includeExtraEntry", bits 13..0 steps. GB: :94-103.
@@ -112,8 +122,10 @@ object DailyDetailsParser {
             groups.next(8) // "energy" (not stored). GB: :127-131.
             groups.next(16) // unknown. GB: :133-135.
             if (version >= 3) {
-                groups.next(8) // SpO2 (not imported by WearBridge yet). GB: :137-143.
-                groups.next(8) // stress (not imported by WearBridge yet). GB: :144-152.
+                // SpO2, 8 bits. GB: :137-143.
+                if (groups.next(8) && groups.isValid(0)) spo2 = groups.value(0, 8)
+                // Stress, 8 bits; 255 is "none". GB: :144-152.
+                if (groups.next(8) && groups.isValid(0)) stress = groups.value(0, 8).takeIf { it != 255 }
             }
             if (extraEntry) groups.next(8) // unknown. GB: :155-159.
             if (version >= 4) {
@@ -123,7 +135,7 @@ object DailyDetailsParser {
             // A header without any present group would make GB loop forever on the same bytes.
             if (r.position == start) throw ProtocolFormatException("Daily details record consumes no bytes")
 
-            records += DailyDetailsRecord(timestamp, steps, heartRate)
+            records += DailyDetailsRecord(timestamp, steps, heartRate, spo2, stress)
             timestamp += 60 // GB: Calendar.add(MINUTE, 1), i.e. +60 s. DailyDetailsParser.java:171.
         }
         return records

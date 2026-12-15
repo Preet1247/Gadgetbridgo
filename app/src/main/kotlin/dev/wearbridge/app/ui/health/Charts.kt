@@ -25,7 +25,7 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** Heart rate over a time window. Large histories are downsampled to at most [maxPoints] points. */
+/** Heart rate over a time window. */
 @Composable
 fun HeartRateChart(
     points: List<Pair<Long, Int>>,
@@ -33,6 +33,24 @@ fun HeartRateChart(
     toEpochSec: Long,
     modifier: Modifier = Modifier,
     maxPoints: Int = 300,
+) = TimeSeriesChart(points, fromEpochSec, toEpochSec, floor = 30, modifier = modifier, maxPoints = maxPoints) { n, min, max ->
+    if (n == 0) "No heart rate readings" else "Heart rate chart, $n readings, from $min to $max beats per minute"
+}
+
+/**
+ * A line over a time window. Large histories are downsampled to at most [maxPoints] points. The value
+ * axis spans the data with a margin, never below [floor]. [describe] gives the accessibility text from
+ * the reading count, minimum and maximum.
+ */
+@Composable
+fun TimeSeriesChart(
+    points: List<Pair<Long, Int>>,
+    fromEpochSec: Long,
+    toEpochSec: Long,
+    floor: Int,
+    modifier: Modifier = Modifier,
+    maxPoints: Int = 300,
+    describe: (count: Int, min: Int, max: Int) -> String,
 ) {
     val line = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -42,23 +60,24 @@ fun HeartRateChart(
     }
     val min = sampled.minOfOrNull { it.second } ?: 0
     val max = sampled.maxOfOrNull { it.second } ?: 0
-    val description = if (sampled.isEmpty()) "No heart rate readings" else "Heart rate chart, ${points.size} readings, from $min to $max beats per minute"
+    val description = describe(points.size, min, max)
     Canvas(modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = description }) {
-        val lo = (min - 5).coerceAtLeast(30).toFloat()
+        val lo = (min - 5).coerceAtLeast(floor).toFloat()
         val hi = (max + 5).toFloat().coerceAtLeast(lo + 10f)
         for (i in 0..3) {
             val y = size.height * i / 3f
             drawLine(grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
         }
-        if (sampled.size < 2) return@Canvas
+        if (sampled.isEmpty()) return@Canvas
         val span = (toEpochSec - fromEpochSec).coerceAtLeast(1).toFloat()
-        val path = Path()
-        sampled.forEachIndexed { i, (t, bpm) ->
-            val x = (t - fromEpochSec) / span * size.width
-            val y = size.height - (bpm - lo) / (hi - lo) * size.height
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        fun at(t: Long, v: Int) = Offset((t - fromEpochSec) / span * size.width, size.height - (v - lo) / (hi - lo) * size.height)
+        if (sampled.size >= 2) {
+            val path = Path()
+            sampled.forEachIndexed { i, (t, v) -> at(t, v).let { if (i == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
+            drawPath(path, line, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        drawPath(path, line, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // Few readings (spot checks): dots, so a single reading is visible too.
+        if (sampled.size <= DOTS_UP_TO) sampled.forEach { (t, v) -> drawCircle(line, radius = 3.dp.toPx(), center = at(t, v)) }
     }
 }
 
@@ -92,3 +111,6 @@ fun StepsBarChart(days: List<Pair<LocalDate, Int>>, modifier: Modifier = Modifie
         }
     }
 }
+
+/** Readings are also drawn as dots up to this many points. */
+private const val DOTS_UP_TO = 60

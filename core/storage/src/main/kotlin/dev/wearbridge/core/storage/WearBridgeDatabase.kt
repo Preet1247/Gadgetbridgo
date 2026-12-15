@@ -4,18 +4,20 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.room.withTransaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Local-only database. Holds device metadata and health data; never secrets.
  *
  * Migration policy: every schema change bumps [version] and adds an explicit Migration (schemas are
- * exported to core/storage/schemas). Destructive fallback is deliberately NOT enabled: losing a
- * user's health history silently is unacceptable.
+ * exported to core/storage/schemas and CI fails when they differ from the committed files).
+ * Destructive fallback is deliberately NOT enabled: losing a user's health history silently is
+ * unacceptable.
  *
- * Exception, until the first build: version 1 has never been built, exported or installed
- * (SECURITY_AUDIT L20), so it is still being defined and changes to it need no migration. The
- * schema the first CI build exports is version 1; from then on the policy above applies.
+ * Versions: 1, the first exported schema (2026-12-14). 2 adds `measurements` (SpO2 and stress,
+ * [MIGRATION_1_2]).
  */
 @Database(
     entities = [
@@ -25,8 +27,9 @@ import androidx.room.withTransaction
         ActivitySampleEntity::class,
         SleepSpanEntity::class,
         NotificationAppEntity::class,
+        MeasurementEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class WearBridgeDatabase : RoomDatabase() {
@@ -43,6 +46,7 @@ abstract class WearBridgeDatabase : RoomDatabase() {
         health().deleteDailySteps(address)
         health().deleteActivity(address)
         health().deleteSleep(address)
+        health().deleteMeasurements(address)
         devices().delete(address)
     }
 
@@ -51,14 +55,37 @@ abstract class WearBridgeDatabase : RoomDatabase() {
         health().pruneHeartRate(beforeEpochSec) +
             health().pruneActivity(beforeEpochSec) +
             health().pruneSleep(beforeEpochSec) +
+            health().pruneMeasurements(beforeEpochSec) +
             health().pruneDailySteps(beforeEpochSec / 86_400)
     }
 
     companion object {
         const val FILE_NAME = "wearbridge.db"
 
+        /**
+         * Version 2: the `measurements` table. The SQL is what Room generates for [MeasurementEntity];
+         * Room checks the migrated table against the entity when the database opens, and
+         * `MigrationTest` migrates a version 1 database built from the committed 1.json.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `measurements` (`address` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`timestampEpochSec` INTEGER NOT NULL, `value` INTEGER NOT NULL, `automatic` INTEGER, " +
+                        "PRIMARY KEY(`address`, `kind`, `timestampEpochSec`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_measurements_kind_timestampEpochSec` ON `measurements` (`kind`, `timestampEpochSec`)",
+                )
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2)
+
         fun open(context: Context): WearBridgeDatabase =
-            Room.databaseBuilder(context.applicationContext, WearBridgeDatabase::class.java, FILE_NAME).build()
+            Room.databaseBuilder(context.applicationContext, WearBridgeDatabase::class.java, FILE_NAME)
+                .addMigrations(*MIGRATIONS)
+                .build()
 
         fun inMemory(context: Context): WearBridgeDatabase =
             Room.inMemoryDatabaseBuilder(context.applicationContext, WearBridgeDatabase::class.java)

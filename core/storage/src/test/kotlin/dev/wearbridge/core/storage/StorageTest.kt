@@ -10,6 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -77,10 +78,15 @@ class StorageTest {
         db.health().insertActivity(listOf(ActivitySampleEntity(a, 100, 10, null, 3, null)))
         db.health().insertSleep(listOf(SleepSpanEntity(a, 1000, 2000, "DEEP")))
         db.notificationApps().upsert(NotificationAppEntity("org.example.chat", true))
+        // Over one export page (1000), in two kinds and two devices, with all three "automatic" values.
+        val readings = (0 until 1200).map { i ->
+            MeasurementEntity(if (i % 2 == 0) a else b, if (i % 3 == 0) "SPO2" else "STRESS", 1000L + i, 90 + i % 10, listOf(true, false, null)[i % 3])
+        }
+        db.health().insertMeasurements(readings)
 
         val out = ByteArrayOutputStream()
         val exported = DataExporter(db).export(out, nowEpochMs = 42)
-        assertEquals(ExportSummary(1, 2500, 1, 1, 1), exported)
+        assertEquals(ExportSummary(1, 2500, 1, 1, 1, 1200), exported)
         val json = out.toString(Charsets.UTF_8.name())
         assertTrue(json.contains("wearbridge-export"))
         assertFalse(json.contains("authkey", ignoreCase = true))
@@ -93,6 +99,10 @@ class StorageTest {
             assertEquals(2500, restoredDb.health().heartRateCount())
             assertEquals(1234, restoredDb.health().dailySteps(a, 20_000)?.steps)
             assertEquals(db.health().allSleep(), restoredDb.health().allSleep())
+            assertEquals(
+                readings.sortedWith(compareBy({ it.address }, { it.kind }, { it.timestampEpochSec })),
+                restoredDb.health().measurementPage("", "", Long.MIN_VALUE, 5000),
+            )
             assertEquals(true, restoredDb.notificationApps().isEnabled("org.example.chat"))
         } finally {
             restoredDb.close()
@@ -104,9 +114,47 @@ class StorageTest {
         db.health().insertHeartRate(listOf(HeartRateEntity(a, 10, 60), HeartRateEntity(a, 1_000_000, 61)))
         db.health().recordDailySteps(a, 0, 10, 1)
         db.health().recordDailySteps(a, 20, 10, 1)
+        db.health().insertMeasurements(listOf(MeasurementEntity(a, "SPO2", 10, 97, true), MeasurementEntity(a, "SPO2", 1_000_000, 96, true)))
         val removed = db.prune(beforeEpochSec = 500_000)
-        assertEquals(2, removed)
+        assertEquals(3, removed)
+        assertEquals(1, db.health().measurementCount())
         assertEquals(1, db.health().heartRateCount())
         assertEquals(1, db.health().dailyStepsCount())
+    }
+
+    @Test
+    fun measurementsAreStoredByKindWithDemoRowsHiddenAndForgottenWithTheDevice() = runTest {
+        val demo = "02:00:57:42:00:01"
+        db.health().insertMeasurements(listOf(MeasurementEntity(demo, "SPO2", 100, 97, null), MeasurementEntity(demo, "STRESS", 100, 30, null)))
+        assertEquals(listOf(97), db.health().observeMeasurementsSince("SPO2", 0, demo).first().map { it.value })
+        // A real SpO2 reading hides the demo SpO2 rows, but not the demo stress rows.
+        db.health().insertMeasurements(listOf(MeasurementEntity(a, "SPO2", 200, 95, true), MeasurementEntity(a, "SPO2", 50, 94, false)))
+        assertEquals(listOf(94, 95), db.health().observeMeasurementsSince("SPO2", 0, demo).first().map { it.value })
+        assertEquals(listOf(30), db.health().observeMeasurementsSince("STRESS", 0, demo).first().map { it.value })
+        assertEquals(listOf(95), db.health().observeMeasurementsSince("SPO2", 150, demo).first().map { it.value })
+        // Same device, kind and time: replaced.
+        db.health().insertMeasurements(listOf(MeasurementEntity(a, "SPO2", 200, 96, true)))
+        assertEquals(listOf(94, 96), db.health().observeMeasurementsSince("SPO2", 0, demo).first().map { it.value })
+        db.forgetDevice(a)
+        assertEquals(listOf(97), db.health().observeMeasurementsSince("SPO2", 0, demo).first().map { it.value })
+    }
+
+    @Test
+    fun importRejectsInvalidMeasurements() = runTest {
+        fun file(row: String) =
+            """{"format":"wearbridge-export","version":1,"measurements":[$row]}""".byteInputStream()
+        val bad = listOf(
+            """{"address":"$a","kind":"GLUCOSE","t":1,"value":5,"auto":null}""",
+            """{"address":"$a","kind":"SPO2","t":1,"value":0,"auto":null}""",
+            """{"address":"$a","kind":"STRESS","t":1,"value":101,"auto":true}""",
+            """{"address":"$a","kind":"SPO2","t":1,"value":97,"auto":"yes"}""",
+        )
+        for (row in bad) {
+            assertFailsWith<ImportException>(row) { DataExporter(db).import(file(row)) }
+        }
+        assertEquals(0, db.health().measurementCount())
+        val ok = DataExporter(db).import(file("""{"address":"$a","kind":"STRESS","t":1,"value":0}"""))
+        assertEquals(1, ok.measurements)
+        assertNull(db.health().measurementPage("", "", Long.MIN_VALUE, 10).single().automatic)
     }
 }

@@ -54,6 +54,25 @@ data class SleepSpanEntity(
     val stage: String,
 )
 
+/**
+ * SpO2 and stress readings ([dev.wearbridge.core.model.HealthMeasurement]). Added in database
+ * version 2. Indexed by kind and time: the charts query one kind over a period across devices.
+ */
+@Entity(
+    tableName = "measurements",
+    primaryKeys = ["address", "kind", "timestampEpochSec"],
+    indices = [Index("kind", "timestampEpochSec")],
+)
+data class MeasurementEntity(
+    val address: String,
+    /** [dev.wearbridge.core.model.MeasurementKind] name. */
+    val kind: String,
+    val timestampEpochSec: Long,
+    val value: Int,
+    /** True when the wearable took the reading on its own, false when the user started it, null when not known. */
+    val automatic: Boolean?,
+)
+
 /** Per-app notification forwarding choice (absent = default from settings). */
 @Entity(tableName = "notification_apps")
 data class NotificationAppEntity(

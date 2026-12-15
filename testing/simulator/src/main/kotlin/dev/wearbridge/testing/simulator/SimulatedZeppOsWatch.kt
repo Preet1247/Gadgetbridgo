@@ -15,6 +15,8 @@ import dev.wearbridge.core.protocol.transport.LinkState
 import dev.wearbridge.core.protocol.transport.WriteType
 import dev.wearbridge.device.zeppos.ZeppOsGatt
 import dev.wearbridge.device.zeppos.activity.ZeppOsFetch
+import dev.wearbridge.device.zeppos.activity.ZeppOsHistoryParser
+import dev.wearbridge.device.zeppos.activity.ZeppOsHistoryType
 import dev.wearbridge.device.zeppos.auth.ZeppOsAuth
 import dev.wearbridge.device.zeppos.crypto.B163
 import dev.wearbridge.device.zeppos.services.ZeppOsEndpoints
@@ -142,7 +144,35 @@ class SimulatedZeppOsWatch(
     /** Most minutes the watch sends per fetch, so that a sync needs several rounds. A test choice. */
     var maxMinutesPerRound = 24 * 60
 
-    /** Faults. */
+    /** Start of the first minute of [stressAutoRecords]. */
+    var stressAutoStartEpochSec: Long = 0
+
+    /** Automatic stress, one value per minute (0xFF for none), FetchStressAutoOperation.java:59-88. */
+    val stressAutoRecords = mutableListOf<Int>()
+
+    /** Manual stress readings, time (epoch seconds) to value (FetchStressManualOperation.java:72-80). */
+    val stressManualRecords = mutableListOf<Pair<Long, Int>>()
+
+    /** SpO2 readings, time to the value byte as sent: top bit set for automatic (FetchSpo2NormalOperation.java:76-85). */
+    val spo2Records = mutableListOf<Pair<Long, Int>>()
+
+    /** The SpO2 data version byte the watch sends (GB reads only 2). */
+    var spo2Version = ZeppOsHistoryParser.SPO2_VERSION
+
+    /** Most timed records (manual stress, SpO2) the watch sends per fetch. A test choice. */
+    var maxRecordsPerRound = 100
+
+    /**
+     * History types the watch answers; it refuses the others with [unsupportedTypeStatus]. How a real
+     * watch answers a type it does not have is UNKNOWN; this is a simulator choice.
+     */
+    var supportedFetchTypes: Set<Int> = ZeppOsHistoryType.entries.mapTo(HashSet()) { it.code }
+    var unsupportedTypeStatus = 0x02
+
+    /** The history types the faults below apply to; the other types are answered normally. */
+    var faultTypes: Set<Int> = setOf(ZeppOsFetch.TYPE_ACTIVITY)
+
+    /** Faults (for the types in [faultTypes]). */
     var fetchStartStatus = ZeppOsFetch.SUCCESS
     var fetchEndStatus = ZeppOsFetch.SUCCESS
     var answerFetchStart = true
@@ -159,22 +189,38 @@ class SimulatedZeppOsWatch(
     /** Index of a data packet sent with a wrong counter. */
     var badCounterAtPacket: Int? = null
 
-    /** Bytes added after the minutes, so the data is not a whole number of minutes. */
+    /** Bytes added after the records, so the data is not a whole number of records. */
     var extraFetchBytes = 0
 
-    /** Where the phone asked each round to start (epoch seconds, from its start commands). */
-    val fetchStarts = mutableListOf<Long>()
+    /** Each start command the phone sent: the type code and where it asked the round to start (epoch seconds). */
+    val fetchLog = mutableListOf<Pair<Int, Long>>()
 
-    /** Acknowledgement bytes the phone sent: 0x01 drop, 0x09 keep. */
-    val fetchAcks = mutableListOf<Int>()
+    /** Each acknowledgement the phone sent: the type code of the round and the byte, 0x01 drop or 0x09 keep. */
+    val ackLog = mutableListOf<Pair<Int, Int>>()
 
-    /** Last minute the phone allowed the watch to drop, if any. */
-    var droppedThrough: Long? = null
-        private set
+    fun startsOf(type: Int): List<Long> = fetchLog.filter { it.first == type }.map { it.second }
 
-    /** The round being fetched: indices into [activityRecords]. */
-    private var fetchRange: IntRange? = null
-    private var fetchAnnounced = false
+    fun acksOf(type: Int): List<Int> = ackLog.filter { it.first == type }.map { it.second }
+
+    /** Start times of the activity rounds. */
+    val fetchStarts: List<Long> get() = startsOf(ZeppOsFetch.TYPE_ACTIVITY)
+
+    /** Acknowledgements of the activity rounds. */
+    val fetchAcks: List<Int> get() = acksOf(ZeppOsFetch.TYPE_ACTIVITY)
+
+    /** Per type, the time of the last record the phone allowed the watch to drop. */
+    val droppedThroughByType = mutableMapOf<Int, Long>()
+
+    /** Last activity minute the phone allowed the watch to drop, if any. */
+    val droppedThrough: Long? get() = droppedThroughByType[ZeppOsFetch.TYPE_ACTIVITY]
+
+    /** The round being fetched, from its start answer to its acknowledgement. */
+    private class Round(val type: Int, val data: ByteArray, val firstEpochSec: Long, val lastEpochSec: Long?) {
+        val announced: Boolean get() = data.isNotEmpty()
+    }
+
+    private var current: Round? = null
+    private var lastStartType = ZeppOsFetch.TYPE_ACTIVITY
 
     // ---- GATT layout -------------------------------------------------------------------------
 
@@ -345,8 +391,7 @@ class SimulatedZeppOsWatch(
         heartRateOn = false
         stepsRealtimeOn = false
         findPhonePending = false
-        fetchRange = null
-        fetchAnnounced = false
+        current = null
     }
 
     private fun onFetchControl(value: ByteArray) {
@@ -363,8 +408,9 @@ class SimulatedZeppOsWatch(
     /** `01 | type | u16 LE year | month | day | hour | minute | second | tz`; answers `10 01 | status | length | first minute`. */
     private fun onFetchStart(value: ByteArray) {
         trace += "fetch start"
-        if (fetchRange != null) violations += "fetch started before the previous one was acknowledged"
-        if (value.size != 10 || value[1].toInt() != ZeppOsFetch.TYPE_ACTIVITY) {
+        if (current != null) violations += "fetch started before the previous one was acknowledged"
+        val type = value.getOrNull(1)?.toInt()?.and(0xFF)?.takeIf { code -> ZeppOsHistoryType.entries.any { it.code == code } }
+        if (value.size != 10 || type == null) {
             violations += "fetch start of ${value.size} bytes, type ${value.getOrNull(1)}"
             return
         }
@@ -378,52 +424,87 @@ class SimulatedZeppOsWatch(
             violations += "fetch start with an impossible date"
             return
         }
-        fetchStarts += since
-        if (!answerFetchStart) return
-        if (fetchStartStatus != ZeppOsFetch.SUCCESS) {
-            notify(ZeppOsGatt.FETCH_CONTROL, byteArrayOf(0x10, 0x01, fetchStartStatus.toByte()))
+        fetchLog += type to since
+        lastStartType = type
+        val faulty = type in faultTypes
+        if (faulty && !answerFetchStart) return
+        val status = when {
+            type !in supportedFetchTypes -> unsupportedTypeStatus
+            faulty -> fetchStartStatus
+            else -> ZeppOsFetch.SUCCESS
+        }
+        if (status != ZeppOsFetch.SUCCESS) {
+            notify(ZeppOsGatt.FETCH_CONTROL, byteArrayOf(0x10, 0x01, status.toByte()))
             return
         }
-        val first = if (since <= activityStartEpochSec) 0 else ((since - activityStartEpochSec + 59) / 60).toInt()
-        val count = (activityRecords.size - first).coerceIn(0, maxMinutesPerRound)
-        fetchRange = first until first + count
-        fetchAnnounced = count > 0
-        val firstMinute = if (count > 0) activityStartEpochSec + 60L * first else since
-        val t = LocalDateTime.ofInstant(Instant.ofEpochSecond(firstMinute), offset)
+        val selected = roundFor(type, since)
+        val round = if (faulty && selected.announced && extraFetchBytes > 0) {
+            Round(type, selected.data + ByteArray(extraFetchBytes), selected.firstEpochSec, selected.lastEpochSec)
+        } else {
+            selected
+        }
+        current = round
+        val t = LocalDateTime.ofInstant(Instant.ofEpochSecond(round.firstEpochSec), offset)
         val answer = ByteWriter().u8(0x10).u8(0x01).u8(ZeppOsFetch.SUCCESS)
-            .u32le(if (count > 0) count.toLong() * ZeppOsFetch.SAMPLE_SIZE + extraFetchBytes else 0L)
+            .u32le(round.data.size.toLong())
             .u16le(t.year).u8(t.monthValue).u8(t.dayOfMonth).u8(t.hour).u8(t.minute).u8(t.second)
             .u8((offset.totalSeconds / 900) and 0xFF)
         if (startAnswerWithTrailingZero) answer.u8(0)
         notify(ZeppOsGatt.FETCH_CONTROL, answer.toByteArray())
     }
 
+    /** What the watch sends for a round of [type] from [since]; empty data when it has nothing. */
+    private fun roundFor(type: Int, since: Long): Round {
+        fun perMinute(start: Long, records: List<ByteArray>): Round {
+            val first = if (since <= start) 0 else ((since - start + 59) / 60).toInt()
+            val count = (records.size - first).coerceIn(0, maxMinutesPerRound)
+            if (count == 0) return Round(type, ByteArray(0), since, null)
+            val data = (first until first + count).fold(ByteArray(0)) { acc, i -> acc + records[i] }
+            return Round(type, data, start + 60L * first, start + 60L * (first + count - 1))
+        }
+        fun timed(records: List<Pair<Long, Int>>, header: ByteArray, encode: (Long, Int) -> ByteArray): Round {
+            val chosen = records.filter { it.first >= since }.sortedBy { it.first }.take(maxRecordsPerRound)
+            if (chosen.isEmpty()) return Round(type, ByteArray(0), since, null)
+            val data = chosen.fold(header) { acc, (time, v) -> acc + encode(time, v) }
+            return Round(type, data, chosen.first().first - Math.floorMod(chosen.first().first, 60L), chosen.last().first)
+        }
+        return when (type) {
+            ZeppOsHistoryType.ACTIVITY.code -> perMinute(activityStartEpochSec, activityRecords)
+            ZeppOsHistoryType.STRESS_AUTOMATIC.code -> perMinute(stressAutoStartEpochSec, stressAutoRecords.map { byteArrayOf(it.toByte()) })
+            ZeppOsHistoryType.STRESS_MANUAL.code -> timed(stressManualRecords, ByteArray(0)) { time, v ->
+                ByteWriter().u32le(time).u8(v).toByteArray()
+            }
+            else -> timed(spo2Records, byteArrayOf(spo2Version.toByte())) { time, v ->
+                ByteWriter().u32le(time).u8(v).toByteArray() + ByteArray(ZeppOsHistoryParser.SPO2_RECORD - 5)
+            }
+        }
+    }
+
     /** Sends the round on `…0005` (`counter | data`, as large as the MTU allows), then `10 02 | status [| CRC-32]`. */
     private fun onFetchData(value: ByteArray) {
         trace += "fetch data"
         if (value.size != 1) violations += "fetch data command of ${value.size} bytes"
-        val range = fetchRange
-        if (range == null || !fetchAnnounced) {
+        val round = current
+        if (round == null || !round.announced) {
             violations += "fetch data without announced data"
             return
         }
         if (ZeppOsGatt.ACTIVITY_DATA !in enabled) violations += "fetch data without activity-data notifications"
-        if (silentAfterFetchData) return
-        val data = if (announceWithoutData) ByteArray(0) else {
-            range.fold(ByteArray(0)) { acc, i -> acc + activityRecords[i] } + ByteArray(extraFetchBytes)
-        }
+        val faulty = round.type in faultTypes
+        if (faulty && silentAfterFetchData) return
+        val data = if (faulty && announceWithoutData) ByteArray(0) else round.data
         val perPacket = mtu - 3 - 1
         var index = 0
         var offset = 0
         while (offset < data.size) {
-            val counter = if (index == badCounterAtPacket) index + 7 else index
+            val counter = if (faulty && index == badCounterAtPacket) index + 7 else index
             val end = minOf(data.size, offset + perPacket)
             notify(ZeppOsGatt.ACTIVITY_DATA, byteArrayOf(counter.toByte()) + data.copyOfRange(offset, end))
             offset = end
             index++
         }
-        val end = ByteWriter().u8(0x10).u8(0x02).u8(fetchEndStatus)
-        if (sendFetchCrc) end.u32le(Crc.crc32(data) xor if (wrongFetchCrc) 1L else 0L)
+        val end = ByteWriter().u8(0x10).u8(0x02).u8(if (faulty) fetchEndStatus else ZeppOsFetch.SUCCESS)
+        if (!faulty || sendFetchCrc) end.u32le(Crc.crc32(data) xor if (faulty && wrongFetchCrc) 1L else 0L)
         notify(ZeppOsGatt.FETCH_CONTROL, end.toByteArray())
     }
 
@@ -432,13 +513,13 @@ class SimulatedZeppOsWatch(
         trace += "fetch ack"
         val ack = if (value.size == 2) value[1].toInt() and 0xFF else -1
         if (ack != ZeppOsFetch.ACK_DROP && ack != ZeppOsFetch.ACK_KEEP) violations += "fetch ack of ${value.size} bytes"
-        fetchAcks += ack
-        val range = fetchRange
-        if (ack == ZeppOsFetch.ACK_DROP && range != null && fetchAnnounced) {
-            droppedThrough = activityStartEpochSec + 60L * range.last
+        val round = current
+        ackLog += (round?.type ?: lastStartType) to ack
+        val last = round?.lastEpochSec
+        if (ack == ZeppOsFetch.ACK_DROP && round != null && round.announced && last != null) {
+            droppedThroughByType[round.type] = last
         }
-        fetchRange = null
-        fetchAnnounced = false
+        current = null
         notify(ZeppOsGatt.FETCH_CONTROL, byteArrayOf(0x10, 0x03, 0x01))
     }
 
@@ -690,8 +771,8 @@ class SimulatedZeppOsWatch(
 
     /** Forgets the start commands and acknowledgements recorded so far. */
     fun resetFetchLog() {
-        fetchStarts.clear()
-        fetchAcks.clear()
+        fetchLog.clear()
+        ackLog.clear()
     }
 
     fun changeLinkMtu(newMtu: Int) {

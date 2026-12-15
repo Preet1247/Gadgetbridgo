@@ -1,10 +1,12 @@
 package dev.wearbridge.app.devices
 
 import dev.wearbridge.core.model.ActivitySample
+import dev.wearbridge.core.model.HealthMeasurement
 import dev.wearbridge.core.model.SleepSession
 import dev.wearbridge.core.model.SleepStage
 import dev.wearbridge.core.storage.ActivitySampleEntity
 import dev.wearbridge.core.storage.HeartRateEntity
+import dev.wearbridge.core.storage.MeasurementEntity
 import dev.wearbridge.core.storage.SleepSpanEntity
 import java.time.Instant
 import java.time.LocalDate
@@ -20,6 +22,9 @@ object ActivityRows {
 
     fun samples(address: String, samples: List<ActivitySample>): List<ActivitySampleEntity> =
         samples.map { ActivitySampleEntity(address, it.timestampEpochSec, it.steps, it.heartRateBpm, it.caloriesKcal, it.intensity) }
+
+    fun measurements(address: String, readings: List<HealthMeasurement>): List<MeasurementEntity> =
+        readings.map { MeasurementEntity(address, it.kind.name, it.timestampEpochSec, it.value, it.automatic) }
 
     /** The heart-rate readings of [samples], so that heart-rate charts include synced history. */
     fun heartRates(address: String, samples: List<ActivitySample>): List<HeartRateEntity> =

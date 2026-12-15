@@ -183,6 +183,35 @@ abstract class HealthDao {
     @Query("SELECT * FROM sleep_spans ORDER BY startEpochSec")
     abstract suspend fun allSleep(): List<SleepSpanEntity>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertMeasurements(rows: List<MeasurementEntity>)
+
+    /** Readings of [kind] since [fromEpochSec], with the demo watch's rows left out as in [observeHeartRateSince]. */
+    @Query(
+        "SELECT * FROM measurements WHERE kind = :kind AND timestampEpochSec >= :fromEpochSec " +
+            "AND (address != :simulatedAddress COLLATE NOCASE OR NOT EXISTS (SELECT 1 FROM measurements AS m " +
+            "WHERE m.kind = :kind AND m.timestampEpochSec >= :fromEpochSec AND m.address != :simulatedAddress COLLATE NOCASE)) " +
+            "ORDER BY timestampEpochSec",
+    )
+    abstract fun observeMeasurementsSince(kind: String, fromEpochSec: Long, simulatedAddress: String): Flow<List<MeasurementEntity>>
+
+    @Query("SELECT COUNT(*) FROM measurements")
+    abstract suspend fun measurementCount(): Int
+
+    /** Keyset paging as [heartRatePage], over the primary key (address, kind, time). */
+    @Query(
+        "SELECT * FROM measurements WHERE address > :afterAddress OR (address = :afterAddress AND (kind > :afterKind " +
+            "OR (kind = :afterKind AND timestampEpochSec > :afterEpochSec))) " +
+            "ORDER BY address, kind, timestampEpochSec LIMIT :limit",
+    )
+    abstract suspend fun measurementPage(afterAddress: String, afterKind: String, afterEpochSec: Long, limit: Int): List<MeasurementEntity>
+
+    @Query("DELETE FROM measurements WHERE address = :address")
+    abstract suspend fun deleteMeasurements(address: String)
+
+    @Query("DELETE FROM measurements WHERE timestampEpochSec < :beforeEpochSec")
+    abstract suspend fun pruneMeasurements(beforeEpochSec: Long): Int
+
     @Query("DELETE FROM heart_rate WHERE address = :address")
     abstract suspend fun deleteHeartRate(address: String)
 

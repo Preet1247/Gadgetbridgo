@@ -88,6 +88,8 @@ sealed interface ActivitySyncStatus {
         val filesKept: Int = 0,
         val samples: Int,
         val sleepSessions: Int,
+        /** SpO2 and stress readings imported. */
+        val readings: Int = 0,
         val atEpochMs: Long,
     ) : ActivitySyncStatus
 
@@ -400,6 +402,7 @@ class DeviceManager(
                         filesKept = result.filesKept,
                         samples = result.data.samples.size,
                         sleepSessions = result.data.sleep.size,
+                        readings = result.data.measurements.size,
                         atEpochMs = clock(),
                     ),
                 )

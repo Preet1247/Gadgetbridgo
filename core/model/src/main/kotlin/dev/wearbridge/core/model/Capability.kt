@@ -18,6 +18,12 @@ enum class Capability {
     HEART_RATE,
     HEART_RATE_REALTIME,
     SLEEP,
+
+    /** SpO2 readings arrive with the activity sync. */
+    SPO2,
+
+    /** Stress readings arrive with the activity sync. */
+    STRESS,
     WORKOUTS,
     WEATHER,
     MUSIC_CONTROL,

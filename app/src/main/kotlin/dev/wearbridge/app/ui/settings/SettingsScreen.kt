@@ -101,7 +101,8 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
                 c.appContext.contentResolver.openInputStream(uri)?.use { c.exporter.import(it) }
             }
             if (summary == null) "Import failed: the file could not be opened"
-            else "Restored ${summary.devices} devices and ${summary.heartRate + summary.activity} samples. " +
+            else "Restored ${summary.devices} devices, ${summary.heartRate + summary.activity} samples and " +
+                "${summary.measurements} SpO2/stress readings. " +
                 "Re-enter authentication keys: they are never exported."
         } catch (e: CancellationException) {
             throw e

@@ -7,6 +7,8 @@ import dev.wearbridge.core.model.Capability
 import dev.wearbridge.core.model.ConnectionError
 import dev.wearbridge.core.model.DeviceException
 import dev.wearbridge.core.model.DeviceModel
+import dev.wearbridge.core.model.HealthMeasurement
+import dev.wearbridge.core.model.MeasurementKind
 import dev.wearbridge.core.model.Direction
 import dev.wearbridge.core.model.InMemoryDeviceStateStore
 import dev.wearbridge.core.model.ProtocolEvent
@@ -16,6 +18,7 @@ import dev.wearbridge.core.model.SleepSession
 import dev.wearbridge.core.protocol.driver.DriverDependencies
 import dev.wearbridge.device.zeppos.activity.ZeppOsActivityFetcher
 import dev.wearbridge.device.zeppos.activity.ZeppOsFetch
+import dev.wearbridge.device.zeppos.activity.ZeppOsHistoryType
 import dev.wearbridge.testing.simulator.SimulatedLinkFactory
 import dev.wearbridge.testing.simulator.SimulatedZeppOsWatch
 import dev.wearbridge.testing.simulator.SimulatedZeppOsWatch.Companion.minuteRecord
@@ -112,8 +115,9 @@ class ZeppOsActivitySyncTest {
         assertTrue(result.data.samples.all { it.steps == 10 && it.heartRateBpm == 80 })
         assertEquals(start + 3000 * 60, r.cursor())
         assertEquals(start + 2999 * 60, r.watch.droppedThrough)
-        assertEquals(ActivitySyncProgress(0, 6), progress.first())
-        assertEquals(ActivitySyncProgress(6, 6), progress.last())
+        // Six rounds at most for each of the four kinds.
+        assertEquals(ActivitySyncProgress(0, 24), progress.first())
+        assertEquals(ActivitySyncProgress(24, 24), progress.last())
         assertEquals(emptyList(), r.watch.violations)
         // GB turns both notifications off when the fetch ends.
         assertFalse(r.watch.isNotifying(ZeppOsGatt.FETCH_CONTROL))
@@ -238,6 +242,8 @@ class ZeppOsActivitySyncTest {
             assertEquals(1, result.filesFailed)
             assertEquals(0, result.filesKept)
             assertEquals(0, result.filesImported)
+            // Counted as a round, so the summary cannot read "nothing new on the wearable".
+            assertEquals(1, result.filesListed)
             assertEquals(emptyList(), r.watch.fetchAcks)
             assertNull(r.cursor())
             assertTrue(r.logged.any { it.isError })
@@ -353,15 +359,22 @@ class ZeppOsActivitySyncTest {
         val r = syncRig {
             activityStartEpochSec = minuteFloor(NOW - 200 * 60)
             activityRecords += walking(100, steps = 123, heartRate = 77)
+            stressAutoStartEpochSec = minuteFloor(NOW - 200 * 60)
+            stressAutoRecords += List(10) { 61 }
+            stressManualRecords += (NOW - 5000) to 62
+            spo2Records += (NOW - 4000) to (0x80 or 93)
         }
-        r.sync.syncActivity()
+        val result = r.sync.syncActivity()
+        assertEquals(12, result.data.measurements.size)
         val events = synchronized(r.logged) { r.logged.toList() }
-        val fetch = events.filter { it.channel == "fetch" || it.summary.startsWith("activity") }
+        val labels = ZeppOsHistoryType.entries.map { it.label }
+        val fetch = events.filter { it.channel == "fetch" || (it.channel == "gatt" && labels.any { l -> it.summary.startsWith(l) }) }
         assertTrue(fetch.any { it.direction == Direction.TX } && fetch.any { it.direction == Direction.RX })
+        for (type in ZeppOsHistoryType.entries) assertTrue(fetch.any { it.summary == "${type.label} fetch start" }, type.label)
         assertTrue(fetch.all { it.sensitivity != Sensitivity.PUBLIC }, fetch.filter { it.sensitivity == Sensitivity.PUBLIC }.toString())
         // Data packets are logged by size only.
         assertTrue(events.filter { it.summary == "activity data" }.all { it.payload == null })
-        assertTrue(events.none { "123" in it.summary || "77" in it.summary }, events.map { it.summary }.toString())
+        assertTrue(events.none { e -> listOf("123", "77", "61", "62", "93").any { it in e.summary } }, events.map { it.summary }.toString())
         r.device.dispose()
     }
 
@@ -387,3 +400,143 @@ class ZeppOsActivitySyncTest {
         r.device.dispose()
     }
 }
+
+/** SpO2 and stress history, fetched after activity in the same sync (ZeppOsHistoryType). */
+class ZeppOsHealthHistorySyncTest {
+    private val stressAuto = ZeppOsHistoryType.STRESS_AUTOMATIC
+    private val stressManual = ZeppOsHistoryType.STRESS_MANUAL
+    private val spo2 = ZeppOsHistoryType.SPO2
+
+    private suspend fun SyncRig.cursorOf(type: ZeppOsHistoryType): Long? = state.getLong(ADDRESS, type.cursorKey)
+
+    /** 100 activity minutes, 30 automatic stress minutes, 2 manual stress readings and 3 SpO2 readings, all in the last hours. */
+    private suspend fun TestScope.fullRig(configure: SimulatedZeppOsWatch.() -> Unit = {}) = syncRig {
+        val start = minuteFloor(NOW - 200 * 60)
+        activityStartEpochSec = start
+        activityRecords += walking(100)
+        stressAutoStartEpochSec = start
+        stressAutoRecords += List(30) { if (it % 3 == 0) 0xFF else 20 + it }
+        stressManualRecords += listOf((start + 600) to 45, (start + 1800) to 70)
+        spo2Records += listOf((start + 300) to (0x80 or 96), (start + 900) to 94, (start + 1500) to (0x80 or 98))
+        configure()
+    }
+
+    @Test
+    fun `stress and SpO2 follow activity, each with its own cursor`() = runTest {
+        val r = fullRig()
+        assertTrue(Capability.SPO2 in r.device.capabilities.value && Capability.STRESS in r.device.capabilities.value)
+        val delivered = mutableListOf<ActivityData>()
+        val result = r.sync.syncActivity(onFile = { delivered += it })
+        val start = r.watch.activityStartEpochSec
+
+        // GB's order: activity, automatic stress, manual stress, SpO2 (HuamiSupport.java:1691-1712).
+        assertEquals(listOf(0x01, 0x13, 0x12, 0x25), r.watch.fetchLog.map { it.first }.distinct())
+        assertEquals(4, result.filesListed)
+        assertEquals(4, result.filesImported)
+        assertEquals(0, result.filesFailed)
+
+        val stress = result.data.measurements.filter { it.kind == MeasurementKind.STRESS }
+        assertEquals(22, stress.size) // 20 automatic minutes with a reading + 2 manual readings
+        assertEquals(20, stress.count { it.automatic == true })
+        assertEquals(HealthMeasurement(MeasurementKind.STRESS, start + 60, 21, automatic = true), stress.first())
+        assertEquals(listOf(45, 70), stress.filter { it.automatic == false }.map { it.value })
+        assertEquals(
+            listOf(
+                HealthMeasurement(MeasurementKind.SPO2, start + 300, 96, automatic = true),
+                HealthMeasurement(MeasurementKind.SPO2, start + 900, 94, automatic = false),
+                HealthMeasurement(MeasurementKind.SPO2, start + 1500, 98, automatic = true),
+            ),
+            result.data.measurements.filter { it.kind == MeasurementKind.SPO2 },
+        )
+        assertEquals(result.data, delivered.reduce(ActivityData::plus))
+
+        // Each cursor is the minute after the kind's last record; every round was acknowledged "drop".
+        assertEquals(start + 100 * 60, r.cursor())
+        assertEquals(start + 30 * 60, r.cursorOf(stressAuto))
+        assertEquals(start + 1800 + 60, r.cursorOf(stressManual))
+        assertEquals(start + 1500 + 60, r.cursorOf(spo2))
+        for (t in ZeppOsHistoryType.entries) assertEquals(listOf(ZeppOsFetch.ACK_DROP, ZeppOsFetch.ACK_KEEP), r.watch.acksOf(t.code), t.label)
+        assertEquals(start + 1500, r.watch.droppedThroughByType[spo2.code])
+        assertEquals(emptyList(), r.watch.violations)
+
+        // The next sync asks from each cursor and finds nothing new.
+        r.watch.resetFetchLog()
+        val again = r.sync.syncActivity()
+        assertTrue(again.data.isEmpty)
+        assertEquals(0, again.filesListed)
+        assertEquals(start + 1800 + 60, r.watch.startsOf(stressManual.code).single())
+        assertEquals(start + 1500 + 60, r.watch.startsOf(spo2.code).single())
+        r.device.dispose()
+    }
+
+    @Test
+    fun `a wrong CRC keeps stress and SpO2 on the watch but is only logged for activity`() = runTest {
+        val r = fullRig {
+            wrongFetchCrc = true
+            faultTypes = setOf(0x01, 0x25)
+        }
+        val result = r.sync.syncActivity()
+        // Activity: CRC not checked (as GB), imported. SpO2: checked (AFO:298-304), kept, nothing stored.
+        assertEquals(100, result.data.samples.size)
+        assertEquals(listOf(ZeppOsFetch.ACK_KEEP), r.watch.acksOf(spo2.code))
+        assertNull(r.cursorOf(spo2))
+        assertTrue(result.data.measurements.none { it.kind == MeasurementKind.SPO2 })
+        assertEquals(1, result.filesFailed)
+        assertEquals(1, result.filesKept)
+        assertEquals(3, result.filesImported)
+        assertTrue(r.summaries().any { it == "SpO2 round 1: CRC-32 does not match; kept on the watch" })
+        r.device.dispose()
+    }
+
+    @Test
+    fun `SpO2 data of another version is kept on the watch`() = runTest {
+        val r = fullRig { spo2Version = 3 }
+        val result = r.sync.syncActivity()
+        assertEquals(listOf(ZeppOsFetch.ACK_KEEP), r.watch.acksOf(spo2.code))
+        assertNull(r.cursorOf(spo2))
+        assertEquals(1, result.filesFailed)
+        assertEquals(1, result.filesKept)
+        assertEquals(22, result.data.measurements.size) // stress only
+        r.device.dispose()
+    }
+
+    @Test
+    fun `a refused kind does not stop the others`() = runTest {
+        val r = fullRig { supportedFetchTypes = setOf(0x01, 0x12, 0x25) } // automatic stress refused
+        val result = r.sync.syncActivity()
+        assertEquals(emptyList(), r.watch.acksOf(stressAuto.code))
+        assertNull(r.cursorOf(stressAuto))
+        assertEquals(1, result.filesFailed)
+        assertEquals(0, result.filesKept)
+        assertEquals(3, result.filesImported)
+        assertEquals(4, result.filesListed)
+        assertEquals(2 + 3, result.data.measurements.size) // manual stress and SpO2
+        assertTrue(r.summaries().any { it == "Stress (automatic) fetch refused by the watch (status 2)" })
+        r.device.dispose()
+    }
+
+    @Test
+    fun `a watch that stops answering during SpO2 fails the sync but keeps what was stored`() = runTest {
+        val r = fullRig {
+            silentAfterFetchData = true
+            faultTypes = setOf(0x25)
+        }
+        val delivered = mutableListOf<ActivityData>()
+        val e = assertFailsWith<DeviceException> { r.sync.syncActivity(onFile = { delivered += it }) }
+        assertIs<ConnectionError.Timeout>(e.error)
+        assertEquals(3, delivered.size) // activity, automatic and manual stress were handed over
+        assertNotNull(r.cursorOf(stressManual))
+        assertNull(r.cursorOf(spo2))
+        assertFalse(r.watch.isNotifying(ZeppOsGatt.ACTIVITY_DATA))
+        r.device.dispose()
+    }
+
+    @Test
+    fun `without the fetch characteristics there is no SpO2 or stress`() = runTest {
+        val r = syncRig { hasFetchCharacteristics = false }
+        val caps = r.device.capabilities.value
+        assertFalse(Capability.SPO2 in caps || Capability.STRESS in caps || Capability.ACTIVITY_SYNC in caps)
+        r.device.dispose()
+    }
+}
+

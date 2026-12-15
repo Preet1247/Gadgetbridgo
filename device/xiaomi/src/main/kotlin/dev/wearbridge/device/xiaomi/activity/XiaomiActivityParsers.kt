@@ -2,6 +2,8 @@ package dev.wearbridge.device.xiaomi.activity
 
 import dev.wearbridge.core.model.ActivityData
 import dev.wearbridge.core.model.ActivitySample
+import dev.wearbridge.core.model.HealthMeasurement
+import dev.wearbridge.core.model.MeasurementKind
 import dev.wearbridge.core.model.SleepSession
 import dev.wearbridge.core.model.SleepStage
 import dev.wearbridge.core.model.SleepStageSpan
@@ -35,7 +37,7 @@ object XiaomiActivityParsers {
             activity && fileId.subtype == XiaomiActivityFileId.SUBTYPE_ACTIVITY_DAILY -> {
                 val records = DailyDetailsParser.parse(fileId, file)
                     ?: return ParsedActivityFile.Unsupported("daily details version ${fileId.version}")
-                ParsedActivityFile.Imported(ActivityData(samples = toSamples(records)))
+                ParsedActivityFile.Imported(ActivityData(samples = toSamples(records), measurements = toMeasurements(records)))
             }
             activity && fileId.subtype == XiaomiActivityFileId.SUBTYPE_ACTIVITY_SLEEP_STAGES -> {
                 val stages = SleepStagesParser.parse(fileId, file)
@@ -56,6 +58,19 @@ object XiaomiActivityParsers {
      * GB: activities/HeartRateUtils.java:24-25 and 66-68.
      */
     val VALID_HEART_RATE = 10..250
+
+    /**
+     * SpO2 and stress readings of the daily details file. GB shows neither when it is 0
+     * (devices/xiaomi/XiaomiSpo2SampleProvider.java:32-34, XiaomiStressSampleProvider.java:32-34); WearBridge
+     * also drops values above 100 (a WearBridge rule: percent and the 0..100 stress scale). Whether a
+     * reading was automatic is not in the file (GB: type UNKNOWN).
+     */
+    fun toMeasurements(records: List<DailyDetailsRecord>): List<HealthMeasurement> = records.flatMap { r ->
+        listOfNotNull(
+            r.spo2?.takeIf { it in 1..100 }?.let { HealthMeasurement(MeasurementKind.SPO2, r.timestampEpochSec, it) },
+            r.stress?.takeIf { it in 1..100 }?.let { HealthMeasurement(MeasurementKind.STRESS, r.timestampEpochSec, it) },
+        )
+    }
 
     /** One [ActivitySample] per minute that has at least one value. */
     fun toSamples(records: List<DailyDetailsRecord>): List<ActivitySample> = records.mapNotNull { r ->

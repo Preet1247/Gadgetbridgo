@@ -50,10 +50,19 @@ object SimulatedActivityFiles {
      * Daily details (activity, subtype 0, details) with one record per minute from [startEpochSec].
      * Header nibbles: steps group present (values 1 and 2 valid), a "calories" byte, an unknown u16,
      * heart rate (value 0 valid); from version 3 SpO2 and stress; from version 4 two u16 values.
-     * A heart rate of 0 stands for "no reading".
+     * A heart rate of 0 stands for "no reading". SpO2 and stress default to 97 and 255 ("none") for
+     * every minute.
      */
-    fun dailyDetails(startEpochSec: Long, version: Int, steps: List<Int>, heartRates: List<Int>, timezone: Int = 4): SimulatedFileBytes {
-        require(steps.size == heartRates.size)
+    fun dailyDetails(
+        startEpochSec: Long,
+        version: Int,
+        steps: List<Int>,
+        heartRates: List<Int>,
+        timezone: Int = 4,
+        spo2: List<Int> = List(steps.size) { 97 },
+        stress: List<Int> = List(steps.size) { 255 },
+    ): SimulatedFileBytes {
+        require(steps.size == heartRates.size && spo2.size == steps.size && stress.size == steps.size)
         val header = when (version) {
             1, 2 -> byteArrayOf(0xBC.toByte(), 0x08, 0xC0.toByte(), 0x00)
             3 -> byteArrayOf(0xBC.toByte(), 0x08, 0xC0.toByte(), 0x0C, 0xC0.toByte())
@@ -66,7 +75,7 @@ object SimulatedActivityFiles {
                 .u8(5) // "calories"
                 .u16le(0x1234) // unknown group 3
                 .u8(heartRates[i])
-            if (version >= 3) body.u8(97).u8(255) // SpO2, stress "invalid"
+            if (version >= 3) body.u8(spo2[i]).u8(stress[i])
             if (version >= 4) body.u16le(100).u16le(7)
         }
         val id = fileId(startEpochSec, timezone, version, type = 0, subtype = 0x00, detail = 0)

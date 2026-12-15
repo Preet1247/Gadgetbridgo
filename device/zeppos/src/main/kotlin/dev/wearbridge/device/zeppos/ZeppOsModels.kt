@@ -59,7 +59,7 @@ object ZeppOsModels {
         Capability.NOTIFICATIONS, Capability.NOTIFICATION_DISMISS, Capability.CALL_NOTIFICATIONS,
         Capability.ALARMS, Capability.HEART_RATE_REALTIME, Capability.STEPS,
         Capability.MUSIC_CONTROL, Capability.FIND_DEVICE, Capability.FIND_PHONE,
-        Capability.ACTIVITY_SYNC, Capability.SLEEP,
+        Capability.ACTIVITY_SYNC, Capability.SLEEP, Capability.SPO2, Capability.STRESS,
     )
 
     fun namePattern(bluetoothName: String): Regex =
@@ -77,7 +77,8 @@ object ZeppOsModels {
             capabilities = CAPABILITIES,
             bondBeforeConnect = true,
             notes = "Gadgetbridge: J/devices/huami/$coordinator.java. Zepp OS protocol from Gadgetbridge's " +
-                "source, tested only against a simulator; activity, sleep and workout history are not supported yet.",
+                "source, tested only against a simulator. History: activity, sleep (without stages), stress and SpO2; " +
+                "workouts are not supported yet.",
         )
     }
 }

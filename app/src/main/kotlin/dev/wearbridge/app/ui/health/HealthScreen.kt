@@ -30,6 +30,7 @@ import androidx.lifecycle.viewModelScope
 import dev.wearbridge.app.AppContainer
 import dev.wearbridge.app.ui.Format
 import dev.wearbridge.app.ui.appViewModel
+import dev.wearbridge.core.model.MeasurementKind
 import dev.wearbridge.core.model.SleepStage
 import dev.wearbridge.core.ui.EmptyState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,10 @@ data class HealthUi(
     val steps: List<Pair<LocalDate, Int>> = emptyList(),
     /** Sleep periods of the last 7 days, newest first. */
     val sleep: List<SleepNight> = emptyList(),
+    /** Start of the 7-day window of the SpO2 and stress charts. */
+    val weekFromSec: Long = 0,
+    val spo2: List<Pair<Long, Int>> = emptyList(),
+    val stress: List<Pair<Long, Int>> = emptyList(),
 )
 
 class HealthViewModel(c: AppContainer) : ViewModel() {
@@ -73,11 +78,18 @@ class HealthViewModel(c: AppContainer) : ViewModel() {
         (0L..6L).map { i -> firstDay.plusDays(i).let { d -> d to (byDay[d.toEpochDay()] ?: 0) } }
     }
 
-    private val sleep = c.database.health().observeSleepSince(System.currentTimeMillis() / 1000 - 7 * 86_400L, DemoWatch.ADDRESS)
+    private val weekFrom = System.currentTimeMillis() / 1000 - 7 * 86_400L
+
+    private val sleep = c.database.health().observeSleepSince(weekFrom, DemoWatch.ADDRESS)
         .map { groupSleepNights(it) }
 
-    val ui: StateFlow<HealthUi> = combine(heartRate, steps, sleep) { (r, from, hr), st, sl ->
-        HealthUi(r, from, System.currentTimeMillis() / 1000, hr, st, sl)
+    private val readings = MeasurementKind.entries.associateWith { kind ->
+        c.database.health().observeMeasurementsSince(kind.name, weekFrom, DemoWatch.ADDRESS)
+            .map { rows -> rows.map { it.timestampEpochSec to it.value } }
+    }
+
+    val ui: StateFlow<HealthUi> = combine(heartRate, steps, sleep, readings.getValue(MeasurementKind.SPO2), readings.getValue(MeasurementKind.STRESS)) { (r, from, hr), st, sl, o2, stress ->
+        HealthUi(r, from, System.currentTimeMillis() / 1000, hr, st, sl, weekFrom, o2, stress)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HealthUi())
 
     fun setRange(r: HrRange) {
@@ -133,6 +145,28 @@ fun HealthScreen(padding: PaddingValues) {
                 ChartCard("Sleep, last 7 days", subtitle = "Latest: ${Format.duration(last.asleepSec)} ${last.durationLabel}") {
                     ui.sleep.forEach { SleepRow(it) }
                 }
+            }
+        }
+        item {
+            ChartCard("Blood oxygen (SpO2), last 7 days", subtitle = MeasurementTexts.spo2Subtitle(ui.spo2)) {
+                if (ui.spo2.isNotEmpty()) {
+                    TimeSeriesChart(ui.spo2, ui.weekFromSec, ui.toSec, floor = 50) { n, min, max -> "SpO2 chart, $n readings, from $min to $max percent" }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(MeasurementTexts.NOT_MEDICAL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item {
+            ChartCard("Stress, last 7 days", subtitle = MeasurementTexts.stressSubtitle(ui.stress)) {
+                if (ui.stress.isNotEmpty()) {
+                    TimeSeriesChart(ui.stress, ui.weekFromSec, ui.toSec, floor = 0) { n, min, max -> "Stress chart, $n readings, from $min to $max" }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(
+                    "0–39 relaxed · 40–59 mild · 60–79 moderate · 80–100 high. ${MeasurementTexts.NOT_MEDICAL}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         item {

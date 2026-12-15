@@ -1,6 +1,8 @@
 package dev.wearbridge.device.xiaomi.activity
 
 import dev.wearbridge.core.model.ActivitySample
+import dev.wearbridge.core.model.HealthMeasurement
+import dev.wearbridge.core.model.MeasurementKind
 import dev.wearbridge.core.model.SleepStage
 import dev.wearbridge.core.model.SleepStageSpan
 import dev.wearbridge.core.protocol.bytes.ByteReader
@@ -62,20 +64,56 @@ class ActivityParsersTest {
     }
 
     @Test
-    fun `daily details v3 and v4 read past spo2, stress, light and body momentum`() {
+    fun `daily details v3 and v4 read spo2 and stress and read past light and body momentum`() {
         // v3 header BC 08 C0 8C C0: g0=B steps, g1=C "calories" u8, g2=0, g3=8 u16, g4=C heart rate,
-        // g5=0, g6=8 u16, g7=C SpO2 u8, g8=C stress u8, g9=0.
+        // g5=0, g6=8 u16, g7=C SpO2 u8, g8=C stress u8, g9=0. Stress 0xFF is "none" (GB :148).
         val v3 = "bc08c08cc0" + "b004 3f 3412 55 0000 62 28" + "0100 3f 3412 56 0000 62 ff"
         assertEquals(
-            listOf(DailyDetailsRecord(start, 1200, 0x55), DailyDetailsRecord(start + 60, 1, 0x56)),
+            listOf(DailyDetailsRecord(start, 1200, 0x55, spo2 = 98, stress = 40), DailyDetailsRecord(start + 60, 1, 0x56, spo2 = 98, stress = null)),
             DailyDetailsParser.parse(dailyId(3), file(dailyId(3), v3.hexToBytes())),
         )
         // v4 header BC 08 80 8C C8 80: as v3 but g4=8 (heart rate present, NOT valid) and, with no
         // extra entry, g9=8 "light value" u16 and g10=8 "body momentum" u16.
         val v4 = "bc08808cc880" + "b004 3f 3412 55 0000 62 28 1000 2000"
-        assertEquals(listOf(DailyDetailsRecord(start, 1200, null)), DailyDetailsParser.parse(dailyId(4), file(dailyId(4), v4.hexToBytes())))
+        assertEquals(
+            listOf(DailyDetailsRecord(start, 1200, null, spo2 = 98, stress = 40)),
+            DailyDetailsParser.parse(dailyId(4), file(dailyId(4), v4.hexToBytes())),
+        )
+        // v3 header with SpO2 and stress present but NOT valid (g7=8, g8=8): bytes read, values ignored.
+        val notValid = "bc08c08880" + "b004 3f 3412 55 0000 62 28"
+        assertEquals(
+            listOf(DailyDetailsRecord(start, 1200, 0x55)),
+            DailyDetailsParser.parse(dailyId(3), file(dailyId(3), notValid.hexToBytes())),
+        )
         // v1 uses the v2 layout.
         assertEquals(1, DailyDetailsParser.parse(dailyId(1), file(dailyId(1), "b080c808 2500 aa 48 11".hexToBytes()))!!.size)
+    }
+
+    @Test
+    fun `spo2 and stress readings keep 1 to 100 and carry no automatic flag`() {
+        val records = listOf(
+            DailyDetailsRecord(start, 10, null, spo2 = 98, stress = 40),
+            DailyDetailsRecord(start + 60, 10, null, spo2 = 0, stress = 0), // 0: GB shows neither
+            DailyDetailsRecord(start + 120, 10, null, spo2 = 101, stress = 101), // above the scale
+            DailyDetailsRecord(start + 180, 10, null, spo2 = 100, stress = 1),
+            DailyDetailsRecord(start + 240, 10, null),
+        )
+        assertEquals(
+            listOf(
+                HealthMeasurement(MeasurementKind.SPO2, start, 98),
+                HealthMeasurement(MeasurementKind.STRESS, start, 40),
+                HealthMeasurement(MeasurementKind.SPO2, start + 180, 100),
+                HealthMeasurement(MeasurementKind.STRESS, start + 180, 1),
+            ),
+            XiaomiActivityParsers.toMeasurements(records),
+        )
+        // The file parser hands them over with the samples.
+        val v3 = "bc08c08cc0" + "b004 3f 3412 55 0000 62 28"
+        val parsed = XiaomiActivityParsers.parse(dailyId(3), file(dailyId(3), v3.hexToBytes())) as ParsedActivityFile.Imported
+        assertEquals(
+            listOf(HealthMeasurement(MeasurementKind.SPO2, start, 98), HealthMeasurement(MeasurementKind.STRESS, start, 40)),
+            parsed.data.measurements,
+        )
     }
 
     @Test

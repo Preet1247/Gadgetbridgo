@@ -200,5 +200,9 @@ class DeviceDialogsUiTest {
             "Activity synced just now: 1 of 2 files imported (120 minutes, 1 sleep sessions) · 1 in formats WearBridge cannot read yet (not kept; see Settings).",
             activitySyncSummary(done(2, 1, unsupported = 1)),
         )
+        assertEquals(
+            "Activity synced just now: 4 of 4 files imported (120 minutes, 1 sleep sessions, 30 SpO2/stress readings).",
+            activitySyncSummary(done(4, 4).copy(readings = 30)),
+        )
     }
 }

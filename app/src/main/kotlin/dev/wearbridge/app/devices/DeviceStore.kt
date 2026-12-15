@@ -22,7 +22,8 @@ interface DeviceStore {
 
     /**
      * Stores activity history synced from the wearable, all or nothing: per-minute samples (and their
-     * heart-rate readings), the step totals of the local days in [zone] they touch, and sleep sessions.
+     * heart-rate readings), the step totals of the local days in [zone] they touch, sleep sessions, and
+     * SpO2 and stress readings.
      */
     suspend fun saveActivity(address: String, data: ActivityData, zone: ZoneId, nowEpochMs: Long)
     suspend fun forget(address: String)
@@ -61,6 +62,7 @@ class RoomDeviceStore(private val db: WearBridgeDatabase) : DeviceStore {
                 val spans = ActivityRows.sleepSpans(address, session)
                 if (spans.isNotEmpty()) health.replaceSleepSession(address, session.startEpochSec, session.endEpochSec, spans)
             }
+            if (data.measurements.isNotEmpty()) health.insertMeasurements(ActivityRows.measurements(address, data.measurements))
         }
     }
 

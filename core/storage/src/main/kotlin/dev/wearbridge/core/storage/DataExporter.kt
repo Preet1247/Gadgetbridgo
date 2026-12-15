@@ -4,6 +4,8 @@ import android.util.JsonReader
 import android.util.JsonToken
 import android.util.JsonWriter
 import androidx.room.withTransaction
+import dev.wearbridge.core.model.HealthMeasurement
+import dev.wearbridge.core.model.MeasurementKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -11,7 +13,14 @@ import java.io.InputStreamReader
 import java.io.OutputStream
 import java.io.OutputStreamWriter
 
-data class ExportSummary(val devices: Int, val heartRate: Int, val dailySteps: Int, val activity: Int, val sleep: Int)
+data class ExportSummary(
+    val devices: Int,
+    val heartRate: Int,
+    val dailySteps: Int,
+    val activity: Int,
+    val sleep: Int,
+    val measurements: Int = 0,
+)
 
 /**
  * Human-readable JSON backup of everything in the database. Streams in pages so large histories do
@@ -25,6 +34,7 @@ class DataExporter(private val db: WearBridgeDatabase) {
     suspend fun export(out: OutputStream, nowEpochMs: Long): ExportSummary = withContext(Dispatchers.IO) {
         var hr = 0
         var activity = 0
+        var measurements = 0
         val devices = db.devices().all()
         val steps = db.health().allDailySteps()
         val sleep = db.health().allSleep()
@@ -116,6 +126,30 @@ class DataExporter(private val db: WearBridgeDatabase) {
             }
             w.endArray()
 
+            // SpO2 and stress (database version 2). Older WearBridge versions skip this array on import.
+            w.name("measurements").beginArray()
+            var afterKind = ""
+            afterAddress = ""
+            afterTime = Long.MIN_VALUE
+            while (true) {
+                val page = db.health().measurementPage(afterAddress, afterKind, afterTime, PAGE)
+                page.forEach { m ->
+                    w.beginObject()
+                    w.name("address").value(m.address)
+                    w.name("kind").value(m.kind)
+                    w.name("t").value(m.timestampEpochSec)
+                    w.name("value").value(m.value.toLong())
+                    if (m.automatic == null) w.name("auto").nullValue() else w.name("auto").value(m.automatic)
+                    w.endObject()
+                }
+                measurements += page.size
+                if (page.size < PAGE) break
+                afterAddress = page.last().address
+                afterKind = page.last().kind
+                afterTime = page.last().timestampEpochSec
+            }
+            w.endArray()
+
             w.name("notificationApps").beginArray()
             apps.forEach { a ->
                 w.beginObject()
@@ -126,7 +160,7 @@ class DataExporter(private val db: WearBridgeDatabase) {
             w.endArray()
             w.endObject()
         }
-        ExportSummary(devices.size, hr, steps.size, activity, sleep.size)
+        ExportSummary(devices.size, hr, steps.size, activity, sleep.size, measurements)
     }
 
     /**
@@ -138,7 +172,7 @@ class DataExporter(private val db: WearBridgeDatabase) {
      * number of rows and the file size are capped. Throws [ImportException] for invalid files.
      */
     suspend fun import(input: InputStream): ExportSummary = withContext(Dispatchers.IO) {
-        val counts = IntArray(5)
+        val counts = IntArray(6)
         try {
             db.withTransaction {
                 JsonReader(InputStreamReader(LimitedInputStream(input, MAX_IMPORT_BYTES), Charsets.UTF_8)).use { r ->
@@ -166,6 +200,9 @@ class DataExporter(private val db: WearBridgeDatabase) {
                             "sleep" -> r.pagedArray(PAGE, { count(); r.obj(::sleepSpan) }) { page ->
                                 db.health().insertSleep(page); counts[4] += page.size
                             }
+                            "measurements" -> r.pagedArray(PAGE, { count(); r.obj(::measurement) }) { page ->
+                                db.health().insertMeasurements(page); counts[5] += page.size
+                            }
                             "notificationApps" -> r.pagedArray(PAGE, { count(); r.obj(::notificationApp) }) { page ->
                                 page.forEach { db.notificationApps().upsert(it) }
                             }
@@ -185,7 +222,7 @@ class DataExporter(private val db: WearBridgeDatabase) {
         } catch (e: NumberFormatException) {
             throw ImportException("The file contains an invalid number", e)
         }
-        ExportSummary(counts[0], counts[1], counts[2], counts[3], counts[4])
+        ExportSummary(counts[0], counts[1], counts[2], counts[3], counts[4], counts[5])
     }
 
     // --- Row decoding with validation ---------------------------------------------------------
@@ -216,6 +253,14 @@ class DataExporter(private val db: WearBridgeDatabase) {
         val end = m.time("end")
         if (end < start) throw ImportException("Sleep span ends before it starts")
         return SleepSpanEntity(m.address(), start, end, m.text("stage"))
+    }
+
+    /** Kind must be a [MeasurementKind] name and the value within that kind's scale. */
+    private fun measurement(m: Map<String, Any?>): MeasurementEntity {
+        val kind = MeasurementKind.entries.firstOrNull { it.name == m["kind"] } ?: throw ImportException("Unknown measurement kind")
+        val auto = m["auto"]
+        if (auto != null && auto !is Boolean) throw ImportException("Field auto is not true, false or null")
+        return MeasurementEntity(m.address(), kind.name, m.time("t"), m.int("value", HealthMeasurement.rangeOf(kind)), auto as Boolean?)
     }
 
     private fun notificationApp(m: Map<String, Any?>) =

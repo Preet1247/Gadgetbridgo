@@ -1,12 +1,10 @@
 package dev.wearbridge.device.xiaomi.activity
 
 import dev.wearbridge.core.model.ActivityData
-import dev.wearbridge.core.model.ActivitySample
 import dev.wearbridge.core.model.ActivitySyncProgress
 import dev.wearbridge.core.model.ActivitySyncResult
 import dev.wearbridge.core.model.ConnectionError
 import dev.wearbridge.core.model.DeviceException
-import dev.wearbridge.core.model.SleepSession
 import dev.wearbridge.core.protocol.engine.OperationTimeoutException
 import dev.wearbridge.device.xiaomi.proto.XiaomiCommand
 import dev.wearbridge.device.xiaomi.proto.XiaomiMessages.Health
@@ -69,8 +67,7 @@ internal class XiaomiActivityFetcher(
         val queue = listFiles()
         log("Activity sync: ${queue.size} file(s) to fetch", false)
 
-        val samples = mutableListOf<ActivitySample>()
-        val sleep = mutableListOf<SleepSession>()
+        var data = ActivityData()
         var imported = 0
         var unsupported = 0
         var failed = 0
@@ -105,11 +102,10 @@ internal class XiaomiActivityFetcher(
             when (parsed) {
                 is ParsedActivityFile.Imported -> {
                     onFile(parsed.data) // throws: the file stays unacknowledged on the watch
-                    samples += parsed.data.samples
-                    sleep += parsed.data.sleep
+                    data += parsed.data
                     imported++
                     log("Activity $label imported (${bytes.size} bytes): ${parsed.data.samples.size} samples, " +
-                        "${parsed.data.sleep.size} sleep session(s)", false)
+                        "${parsed.data.sleep.size} sleep session(s), ${parsed.data.measurements.size} SpO2/stress readings", false)
                 }
                 is ParsedActivityFile.Unsupported -> {
                     unsupported++
@@ -126,7 +122,7 @@ internal class XiaomiActivityFetcher(
         }
         onProgress(ActivitySyncProgress(queue.size, queue.size))
         log("Activity sync done: $imported imported, $unsupported unsupported, $failed failed, $kept kept on the watch", failed > 0)
-        return ActivitySyncResult(ActivityData(samples, sleep), queue.size, imported, unsupported, failed, kept)
+        return ActivitySyncResult(data, queue.size, imported, unsupported, failed, kept)
     }
 
     private suspend fun listFiles(): List<XiaomiActivityFileId> {

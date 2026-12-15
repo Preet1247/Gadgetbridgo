@@ -363,7 +363,9 @@ internal fun activitySyncSummary(s: ActivitySyncStatus.Done): String = buildStri
         append("nothing new on the wearable.")
         return@buildString
     }
-    append("${s.filesImported} of ${s.filesListed} files imported (${s.samples} minutes, ${s.sleepSessions} sleep sessions)")
+    append("${s.filesImported} of ${s.filesListed} files imported (${s.samples} minutes, ${s.sleepSessions} sleep sessions")
+    if (s.readings > 0) append(", ${s.readings} SpO2/stress readings")
+    append(")")
     if (s.filesUnsupported > 0) {
         append(" · ${s.filesUnsupported} in formats WearBridge cannot read yet")
         if (s.filesKept == 0) append(" (not kept; see Settings)")
