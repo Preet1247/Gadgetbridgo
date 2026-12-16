@@ -6,6 +6,8 @@ Versions follow semantic versioning once the first release is tagged.
 ## [Unreleased] — 0.1.0 development
 
 ### Added
+- **Automatic activity and sleep sync** (opt-in, Settings): syncs about 10 s after a watch
+  connects and every 4 hours while connected (ADR-018). Simulator-tested only.
 - **Emulator test of the whole app in CI:** the demo watch is paired, connected and synced and
   every screen is opened on an Android 14 emulator (`DemoWatchFlowTest`, CI job "Emulator test").
   Passing since run 49647212857.

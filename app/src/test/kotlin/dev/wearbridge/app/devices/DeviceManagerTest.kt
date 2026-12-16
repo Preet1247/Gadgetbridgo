@@ -101,15 +101,17 @@ class DeviceManagerTest {
         val adapter: MutableStateFlow<AdapterState>,
         val autoReconnect: MutableStateFlow<Boolean>,
         val logged: List<ProtocolEvent>,
+        val autoSync: MutableStateFlow<Boolean>,
     )
 
-    private fun TestScope.fixture(storedKey: ByteArray? = key, watchKey: ByteArray = key, keepUnimported: Boolean = false): Fixture {
+    private fun TestScope.fixture(storedKey: ByteArray? = key, watchKey: ByteArray = key, keepUnimported: Boolean = false, autoSync: Boolean = false): Fixture {
         val watch = SimulatedXiaomiWatch(address, watchKey, sppVersion = 2, random = Random(7))
         val dispatcher = StandardTestDispatcher(testScheduler)
         val store = FakeStore()
         val adapter = MutableStateFlow(AdapterState.ON)
         val auto = MutableStateFlow(true)
         val logged = mutableListOf<ProtocolEvent>()
+        val autoSyncFlow = MutableStateFlow(autoSync)
         val deps = DriverDependencies(
             links = SimulatedLinkFactory(mapOf(address to watch)),
             secrets = SecretProvider { _, _ -> storedKey?.copyOf() },
@@ -126,12 +128,13 @@ class DeviceManagerTest {
             autoReconnect = { auto.value },
             adapterState = adapter,
             keepUnimportedActivityFiles = { keepUnimported },
+            autoSyncActivity = autoSyncFlow,
             clock = { 1_750_000_000_000L + testScheduler.currentTime },
             zone = { ZoneId.of("UTC") },
             policy = ReconnectPolicy(initialDelayMs = 1_000, maxDelayMs = 8_000, jitterFraction = 0.0),
         )
         manager.start()
-        return Fixture(manager, store, watch, adapter, auto, logged)
+        return Fixture(manager, store, watch, adapter, auto, logged, autoSyncFlow)
     }
 
     private suspend fun Fixture.pair() {
@@ -293,6 +296,76 @@ class DeviceManagerTest {
         )
         watch.activityFiles += day.stored()
         watch.activityFiles += night.stored(inToday = false, inPast = true)
+    }
+
+    @Test
+    fun `automatic sync is off by default`() = runTest {
+        val f = fixture()
+        f.pair()
+        runCurrent()
+        f.storeActivityFiles()
+
+        advanceTimeBy(5 * 3_600_000L)
+        runCurrent()
+
+        assertTrue(f.store.activity.isEmpty(), "nothing synced without the setting")
+        assertTrue(f.watch.ackedActivityIds.isEmpty())
+    }
+
+    @Test
+    fun `automatic sync runs after connecting and then every interval`() = runTest {
+        val f = fixture(autoSync = true)
+        f.pair()
+        runCurrent()
+        f.storeActivityFiles()
+
+        advanceTimeBy(DeviceManager.AUTO_SYNC_SETTLE_MS + 1_000)
+        runCurrent()
+        assertEquals(2, f.store.activity.size, "first sync shortly after the device is ready")
+        assertEquals(2, f.watch.ackedActivityIds.size)
+
+        val night = SimulatedActivityFiles.sleepStages(
+            bedTimeEpochSec = 1_750_040_000, wakeupEpochSec = 1_750_040_000 + 2 * 3600, totalMinutes = 110,
+            deep = 30, light = 60, rem = 15, awake = 5,
+            stages = listOf(1_750_040_000L to 3, 1_750_043_600L to 2),
+        )
+        f.watch.activityFiles += night.stored(inToday = false, inPast = true)
+        advanceTimeBy(DeviceManager.AUTO_SYNC_INTERVAL_MS - 60_000)
+        runCurrent()
+        assertEquals(2, f.store.activity.size, "not before the interval")
+
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals(3, f.store.activity.size, "the new night is imported on the next automatic sync")
+        assertIs<ActivitySyncStatus.Done>(f.manager.activitySync.value[address])
+    }
+
+    @Test
+    fun `turning automatic sync off stops it and a manual sync restarts the interval`() = runTest {
+        val f = fixture(autoSync = true)
+        f.pair()
+        runCurrent()
+        f.autoSync.value = false
+        runCurrent()
+        f.storeActivityFiles()
+        advanceTimeBy(DeviceManager.AUTO_SYNC_INTERVAL_MS + 60_000)
+        runCurrent()
+        assertTrue(f.store.activity.isEmpty(), "switched off before the first automatic sync")
+
+        f.manager.syncActivity(address)
+        runCurrent()
+        assertEquals(2, f.store.activity.size)
+        val later = SimulatedActivityFiles.dailyDetails(1_750_100_000, version = 4, steps = listOf(5), heartRates = listOf(60))
+        f.watch.activityFiles += later.stored()
+
+        f.autoSync.value = true
+        advanceTimeBy(DeviceManager.AUTO_SYNC_SETTLE_MS + 60_000)
+        runCurrent()
+        assertEquals(2, f.store.activity.size, "a recent manual sync counts: no extra automatic sync")
+
+        advanceTimeBy(DeviceManager.AUTO_SYNC_INTERVAL_MS)
+        runCurrent()
+        assertEquals(3, f.store.activity.size)
     }
 
     @Test

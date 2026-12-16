@@ -32,10 +32,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -127,6 +129,12 @@ class DeviceManager(
     private val adapterState: Flow<AdapterState>,
     /** Settings: leave activity files WearBridge cannot import on the wearable. */
     private val keepUnimportedActivityFiles: suspend () -> Boolean = { false },
+    /**
+     * Settings: sync activity (sleep, steps, heart rate, SpO2, stress) automatically while a device is
+     * connected ([AUTO_SYNC_SETTLE_MS] after it is ready, then every [AUTO_SYNC_INTERVAL_MS]). Off by
+     * default (ADR-009, ADR-018).
+     */
+    private val autoSyncActivity: Flow<Boolean> = flowOf(false),
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val policy: ReconnectPolicy = ReconnectPolicy(),
@@ -138,6 +146,24 @@ class DeviceManager(
         val realtimeHr = MutableStateFlow<Int?>(null)
         val activitySyncLock = Mutex()
         val activitySyncStarted = AtomicBoolean(false)
+
+        /** When the last activity sync of this device succeeded in this process (manual or automatic). */
+        @Volatile
+        var lastActivitySyncMs: Long? = null
+    }
+
+    companion object {
+        /** Wait after the device is ready before an automatic sync, so connection set-up finishes first. */
+        const val AUTO_SYNC_SETTLE_MS = 10_000L
+
+        /** At most one automatic sync per 4 hours while connected. WearBridge's choice (ADR-018). */
+        const val AUTO_SYNC_INTERVAL_MS = 4 * 3_600_000L
+
+        /** After a failed automatic sync, try again after 30 minutes. */
+        const val AUTO_SYNC_RETRY_MS = 30 * 60_000L
+
+        /** While a manual sync is running, check again after a minute. */
+        const val AUTO_SYNC_BUSY_MS = 60_000L
     }
 
     private val structure = Mutex()
@@ -392,6 +418,7 @@ class DeviceManager(
                     keepUnimportedFiles = keepUnimportedActivityFiles(),
                 )
                 store.setLastSync(address, clock())
+                m.lastActivitySyncMs = clock()
                 setActivityStatus(
                     address,
                     ActivitySyncStatus.Done(
@@ -423,6 +450,42 @@ class DeviceManager(
     }
 
     // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Automatic activity sync for one connected period (ADR-018). Follows the setting: turning it off
+     * stops the schedule, turning it on starts it. A sync is due when none succeeded in the last
+     * [AUTO_SYNC_INTERVAL_MS] (manual syncs count); a failed one is retried after
+     * [AUTO_SYNC_RETRY_MS]. Never runs two syncs at once: it waits while a manual sync runs.
+     */
+    private suspend fun autoSyncWhileReady(address: String, m: Managed) {
+        if (m.device.feature(ActivitySyncFeature::class) == null) return
+        autoSyncActivity.distinctUntilChanged().collectLatest { enabled ->
+            if (!enabled) return@collectLatest
+            delay(AUTO_SYNC_SETTLE_MS)
+            while (true) {
+                val wait = m.lastActivitySyncMs?.let { it + AUTO_SYNC_INTERVAL_MS - clock() } ?: 0L
+                if (wait > 0) {
+                    delay(wait)
+                    continue
+                }
+                if (!m.activitySyncStarted.compareAndSet(false, true)) {
+                    delay(AUTO_SYNC_BUSY_MS)
+                    continue
+                }
+                val ok = try {
+                    syncActivity(address)
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false // Published in activitySync like a manual failure.
+                } finally {
+                    m.activitySyncStarted.set(false)
+                }
+                if (!ok) delay(AUTO_SYNC_RETRY_MS)
+            }
+        }
+    }
 
     private fun setActivityStatus(address: String, status: ActivitySyncStatus) {
         // A device forgotten during its sync does not come back through a late update.
@@ -511,7 +574,9 @@ class DeviceManager(
                 if (m.device.connectionState.value == ConnectionState.Ready) {
                     attempt = 0
                     store.setLastConnected(address, clock())
+                    val autoSync = launch { autoSyncWhileReady(address, m) }
                     m.device.connectionState.first { it != ConnectionState.Ready }
+                    autoSync.cancel()
                     if (m.device.connectionState.value == ConnectionState.Disconnected) break
                 }
                 if (!autoReconnect()) break

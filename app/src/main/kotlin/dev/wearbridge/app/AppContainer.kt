@@ -111,6 +111,7 @@ class AppContainer(private val app: Application) {
         appScope, registry, deps, RoomDeviceStore(database),
         autoReconnect = { settings.current().autoReconnect },
         keepUnimportedActivityFiles = { settings.current().keepUnimportedActivityFiles },
+        autoSyncActivity = settings.settings.map { it.autoSyncActivity }.distinctUntilChanged(),
         adapterState = availability.state,
     )
     val findPhone = FindPhoneAlert(app, appScope)

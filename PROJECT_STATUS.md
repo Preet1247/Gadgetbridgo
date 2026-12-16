@@ -11,7 +11,7 @@ and activity and sleep history sync. Zepp OS over BLE (21 Amazfit / Mi Band 7 mo
 2026-12-14): authentication, battery, time, notifications, calls, alarms, live heart rate and steps,
 music, find device and phone, and since 2026-12-15 activity and sleep history (sleep without
 stages). Since 2026-12-15 both drivers also import SpO2 and stress readings, shown on the Health
-tab. All of it is verified against simulators and
+tab. Since 2026-12-16 activity and sleep can sync automatically while connected (opt-in). All of it is verified against simulators and
 independent crypto vectors, not hardware.
 The Android app (Compose UI, Bluetooth links, storage, services) builds in CI: unit tests, lint
 and debug and release APKs pass (first green run 2026-12-14). Every high and medium audit finding
@@ -88,7 +88,7 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | Suite | Result |
 |---|---|
 | JVM (`jvmTests`) | 271 / 271 passed (`cleanTest`, 2026-12-15) |
-| App unit tests (JVM harness) | 48 / 48 passed |
+| App unit tests (JVM harness) | 51 / 51 passed (2026-12-16) |
 | Emulator test (whole app, demo watch, Android 14) | 1 / 1 passed (run 49647212857) |
 | Android unit tests in CI (app + Compose UI + Robolectric storage) | 60 / 60 passed (run for `e319090`); the SpO2 commit adds 10 (see TESTING_REPORT history) |
 | Lint, APK assembly, no-INTERNET check (CI) | passed; lint 0 errors, 5 warnings reviewed |
@@ -129,3 +129,4 @@ corrections, recorded in the commits and in REVERSE_ENGINEERING_REPORT §5).
 | 2026-12-14 | CI green for the Zepp OS driver (run 49380661739). First lint report reviewed; Room schema v1 committed (L20). Setting to keep unreadable Xiaomi activity files on the watch. JVM 217/217, app 44/44. |
 | 2026-12-14 | CI actions pinned to SHAs (I11 fixed) and the Room schema check made strict; both green in CI. Xiaomi sleep-details files imported (simulator-tested). |
 | 2026-12-15 | Zepp OS activity and sleep history (task ZEPP-1, part): fetch codec, fetcher, simulator support, `DeviceStateStore` and its DataStore implementation; docs B1.4, ADR-016, ZEPP-10 to ZEPP-12, RE report #21-22. JVM 257/257, app harness 44/44. |
+| 2026-12-16 | Opt-in automatic activity and sleep sync (ADR-018), simulator-tested. |

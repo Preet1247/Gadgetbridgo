@@ -72,6 +72,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun setAutoReconnect(v: Boolean) = viewModelScope.launch { c.settings.setAutoReconnect(v) }
     fun setDebug(v: Boolean) = viewModelScope.launch { c.settings.setProtocolDebug(v) }
     fun setKeepUnimportedActivityFiles(v: Boolean) = viewModelScope.launch { c.settings.setKeepUnimportedActivityFiles(v) }
+    fun setAutoSyncActivity(v: Boolean) = viewModelScope.launch { c.settings.setAutoSyncActivity(v) }
 
     fun setReconnectOnBoot(v: Boolean) = viewModelScope.launch {
         c.settings.setReconnectOnBoot(v)
@@ -191,6 +192,11 @@ fun SettingsScreen(padding: PaddingValues, onOpen: (Screen) -> Unit) {
                             }
                         }
                     },
+                )
+                SwitchListItem(
+                    headline = "Sync activity and sleep automatically",
+                    supporting = "While a watch is connected: about 10 seconds after it connects, then every 4 hours. Uses more battery than syncing by hand. Android may delay it when the phone is idle. Off: tap Sync activity on the device page",
+                    checked = s.autoSyncActivity, onCheckedChange = vm::setAutoSyncActivity,
                 )
                 SwitchListItem(
                     headline = "Keep unreadable activity files on the watch",

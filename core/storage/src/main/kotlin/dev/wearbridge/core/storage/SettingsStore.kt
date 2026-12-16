@@ -37,6 +37,8 @@ data class AppSettings(
      * them. Off by default, as in Gadgetbridge.
      */
     val keepUnimportedActivityFiles: Boolean = false,
+    /** Sync activity and sleep automatically while a device is connected. Off by default (ADR-018). */
+    val autoSyncActivity: Boolean = false,
     val onboardingDone: Boolean = false,
 )
 
@@ -57,6 +59,7 @@ class SettingsStore(context: Context) {
         val debug = booleanPreferencesKey("protocol_debug")
         val retention = intPreferencesKey("retention_days")
         val keepUnimported = booleanPreferencesKey("keep_unimported_activity_files")
+        val autoSync = booleanPreferencesKey("auto_sync_activity")
         val onboarding = booleanPreferencesKey("onboarding_done")
     }
 
@@ -76,6 +79,7 @@ class SettingsStore(context: Context) {
                 protocolDebug = p[Keys.debug] ?: d.protocolDebug,
                 retentionDays = p[Keys.retention] ?: d.retentionDays,
                 keepUnimportedActivityFiles = p[Keys.keepUnimported] ?: d.keepUnimportedActivityFiles,
+                autoSyncActivity = p[Keys.autoSync] ?: d.autoSyncActivity,
                 onboardingDone = p[Keys.onboarding] ?: d.onboardingDone,
             )
         }
@@ -93,6 +97,7 @@ class SettingsStore(context: Context) {
     suspend fun setProtocolDebug(enabled: Boolean) = store.edit { it[Keys.debug] = enabled }
     suspend fun setRetentionDays(days: Int) = store.edit { it[Keys.retention] = days.coerceAtLeast(0) }
     suspend fun setKeepUnimportedActivityFiles(enabled: Boolean) = store.edit { it[Keys.keepUnimported] = enabled }
+    suspend fun setAutoSyncActivity(enabled: Boolean) = store.edit { it[Keys.autoSync] = enabled }
     suspend fun setOnboardingDone(done: Boolean) = store.edit { it[Keys.onboarding] = done }
 
     suspend fun clear() = store.edit { it.clear() }

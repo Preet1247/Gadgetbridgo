@@ -307,6 +307,7 @@ Obtaining the key is the user's responsibility. The pairing screen explains this
 **Decision:** no WorkManager or alarms. The connection is kept by the foreground service only
 while a real device is paired with auto-connect on. Boot start is opt-in.
 **Why:** battery and privacy. Users can see exactly what runs on the privacy screen.
+**Amended by ADR-018 (2026-12-16):** an opt-in automatic activity sync runs while a device is connected.
 
 ### ADR-010 Licence
 **Decision:** AGPL-3.0, the same as Gadgetbridge.
@@ -428,3 +429,19 @@ all Zepp OS types (a refused type would stall or skip the others).
 **Consequences:** a manual and an automatic stress reading at the same second share a row
 (ZEPP-13 d). New kinds (temperature, respiratory rate) can be added to `MeasurementKind` without a
 schema change, but each needs its range and UI.
+
+### ADR-018 Opt-in automatic activity sync while connected (amends ADR-009)
+**Decision:** a setting "Sync activity and sleep automatically", off by default. When on, the
+`DeviceManager` connection loop starts a coroutine for each device that is `Ready` and has
+`ActivitySyncFeature`: it waits 10 s, syncs, then syncs again 4 h after the last activity sync
+(manual or automatic), 30 min after a failure. It shares the manual sync's busy flag, so two syncs
+never run at once. It stops when the device leaves `Ready` or the setting is turned off.
+**Why:** users asked for sleep to appear without tapping "Sync activity". Tying it to an existing
+connection adds no wake-ups, no connections and no permission: the foreground service already
+keeps the link (ADR-009). The interval is WearBridge's choice; Gadgetbridge's own periodic sync is
+not used as evidence.
+**Alternatives:** WorkManager periodic work (would reconnect a sleeping watch and needs more
+background policy; rejected for now); sync on every connection only (no data during a long
+connection).
+**Consequences:** syncs can be deferred by Doze and do not run when the app process is gone. The
+battery cost is unmeasured (KNOWN_LIMITATIONS F1).

@@ -22,7 +22,7 @@ pairing with your device key · device info and battery · time sync · notifica
 with per-app control and dismissal · incoming call alerts · alarms · realtime heart rate and
 steps · music control · find band · find phone · activity history (per-minute steps and heart
 rate), sleep (both of Gadgetbridge's sleep formats) and SpO2 and stress readings, synced when
-you tap "Sync activity"
+you tap "Sync activity" or, if you turn it on in Settings, automatically while the watch is connected
 
 Xiaomi BLE models: Smart Band 8 / 8 Active / 7 Pro, Redmi Smart Band 2 / Pro, Redmi Watch 2 /
 2 Lite, Mi Watch Lite, Mi Watch Color Sport: the same features (the Mi Watch Lite without live
